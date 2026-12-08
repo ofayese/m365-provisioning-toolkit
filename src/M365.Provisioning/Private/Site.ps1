@@ -54,6 +54,46 @@ function Get-M365TkApplicationPermission {
     }
 }
 
+function Get-M365TkDriveFolderState {
+    # One folder in a drive and its application grants; $null when the path does not exist. Shared by OneDrive and
+    # library folder discovery. A grant listing the session cannot read is reported in notChecked, never as "none".
+    param([Parameter(Mandatory)][string]$DriveId, [Parameter(Mandatory)][string]$FolderPath)
+    $item = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId/root:/$(ConvertTo-M365TkPathSegment $FolderPath)?`$select=id,name,folder,webUrl"
+    if (-not $item) { return $null }
+    $grants = $null
+    $note = $null
+    try { $grants = @(Get-M365TkApplicationPermission -PermissionsUri "v1.0/drives/$DriveId/items/$($item.id)/permissions" | ForEach-Object { [pscustomobject][ordered]@{ permissionId = $_.Id; appId = $_.AppId; displayName = $_.DisplayName; roles = $_.Roles } }) }
+    catch {
+        if ($_.Exception.Data['Classification'] -ne 'Authorization') { throw }
+        $note = 'Application grants were not readable (Authorization).'
+    }
+    [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool]$item.folder; webUrl = "$($item.webUrl)"; applicationGrants = $grants; notChecked = $note }
+}
+
+function New-M365TkGrantBody {
+    <#
+    Request body for creating an application (Selected-scope) grant. The shape depends on the target, as Microsoft
+    Graph v1.0 documents it (Microsoft Learn, reviewed 2026-12-08):
+      site       POST sites/{id}/permissions                 grantedToIdentities: [ { application } ]  (site-post-permissions)
+      list       POST sites/{id}/lists/{id}/permissions      grantedToV2: { application: { id, displayName } }  (list-post-permissions)
+      driveItem  POST drives/{id}/items/{id}/permissions     grantedToV2: { application: { id } }  (driveitem-post-permissions)
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds a request body; changes no system state.')]
+    param([Parameter(Mandatory)][string]$PermissionsUri, [Parameter(Mandatory)][string[]]$Roles, [Parameter(Mandatory)][string]$AppId, [string]$DisplayName)
+    # Unresolved references ({{item|<drive>/<path>|id}}) may contain '/', so classify by prefix and the 'lists' segment.
+    if ($PermissionsUri -notmatch '/permissions$') { throw "Not a permissions collection: '$PermissionsUri' (UnsupportedGrantTarget)." }
+    if ($PermissionsUri -match '^v1\.0/drives/.+/items/') {
+        return [ordered]@{ roles = $Roles; grantedToV2 = [ordered]@{ application = [ordered]@{ id = $AppId } } }
+    }
+    if ($PermissionsUri -match '^v1\.0/sites/.+/lists/') {
+        return [ordered]@{ roles = $Roles; grantedToV2 = [ordered]@{ application = [ordered]@{ id = $AppId; displayName = $DisplayName } } }
+    }
+    if ($PermissionsUri -match '^v1\.0/sites/[^/]+/permissions$' -or $PermissionsUri -match '^v1\.0/sites/\{\{[^}]+\}\}/permissions$') {
+        return [ordered]@{ roles = $Roles; grantedToIdentities = @([ordered]@{ application = [ordered]@{ id = $AppId; displayName = $DisplayName } }) }
+    }
+    throw "No documented grant body for '$PermissionsUri' (UnsupportedGrantTarget)."
+}
+
 function Add-M365TkGrantPlan {
     # Plans Selected-scope grants on one target (site, library or folder).
     param(
@@ -85,7 +125,7 @@ function Add-M365TkGrantPlan {
             $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation UpdateApplicationGrant -Tier PermissionGrant -Description "Raise $($identity.Label) from $($current.Roles -join ',') to $($roles -join ',') on $Label." -Method PATCH -Uri "$PermissionsUri/$($current.Id)" -Body ([ordered]@{ roles = $roles }) -Previous @{ roles = $current.Roles } -Rollback @{ method = 'PATCH'; uri = "$PermissionsUri/$($current.Id)"; body = @{ roles = $current.Roles } }))
             continue
         }
-        $body = [ordered]@{ roles = $roles; grantedToIdentities = @([ordered]@{ application = [ordered]@{ id = $identity.AppId; displayName = $identity.DisplayName } }) }
+        $body = New-M365TkGrantBody -PermissionsUri $PermissionsUri -Roles $roles -AppId $identity.AppId -DisplayName $identity.DisplayName
         $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation CreateApplicationGrant -Tier PermissionGrant -Description "Grant $($identity.Label) $($roles -join ',') on $Label (Selected scope)." -Method POST -Uri $PermissionsUri -Body $body -Rollback @{ method = 'DELETE'; uri = "$PermissionsUri/{result.id}" }))
     }
 }

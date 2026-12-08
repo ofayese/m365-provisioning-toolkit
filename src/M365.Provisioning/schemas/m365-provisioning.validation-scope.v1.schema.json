@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:m365-provisioning:schema:validation-scope:1.0",
+  "title": "M365.Provisioning read-only validation scope 1.0",
+  "description": "The owner-approved targets of one read-only validation run (scripts/Invoke-M365ReadOnlyValidation.ps1). Nothing outside this scope is read, except the organization record used for tenant binding and the resource service principals needed to name permissions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tenantId", "approval"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": "1.0" },
+    "description": { "type": "string" },
+    "tenantId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+    "verifiedDomain": { "type": "string", "minLength": 3 },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approvedBy", "approvedUtc", "environment"],
+      "properties": {
+        "approvedBy": { "type": "string", "minLength": 1 },
+        "approvedUtc": { "type": "string", "format": "date-time" },
+        "environment": { "enum": ["Test", "Development", "OperationalReadOnly"] },
+        "reference": { "type": "string" }
+      }
+    },
+    "applications": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "pattern": "^https://[^/]+/(sites|teams)/[^/]+/?$" },
+          "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^/]+/.+$" } }
+        }
+      }
+    },
+    "oneDrive": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["userPrincipalName"],
+        "properties": {
+          "userPrincipalName": { "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$" },
+          "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "exportAndPlan": { "type": "boolean", "default": true }
+  }
+}

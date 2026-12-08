@@ -1,0 +1,276 @@
+# B1 capabilities: grant request bodies per target, the request audit, requested-versus-granted permissions,
+# library folder discovery, the read-only validation runner and the portable package. Offline only.
+BeforeAll {
+    . "$PSScriptRoot/../TestHarness.ps1"
+    Import-Module "$PSScriptRoot/../../src/M365.Provisioning/M365.Provisioning.psd1" -Force
+    $script:root = (Resolve-Path "$PSScriptRoot/../..").Path
+    $script:appId = '22222222-2222-2222-2222-222222222222'
+
+    function script:Add-TkGraphByObjectIdRoute {
+        # The Microsoft Graph resource service principal read by object ID (for app role assignments and grants).
+        Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-graph\?' -Response @{
+            id = 'sp-graph'; appId = $global:TkGraphAppId; displayName = 'Microsoft Graph'
+            appRoles = @($global:TkRole.Keys | ForEach-Object { @{ id = $global:TkRole[$_]; value = $_; allowedMemberTypes = @('Application'); isEnabled = $true } })
+            oauth2PermissionScopes = @($global:TkScope.Keys | ForEach-Object { @{ id = $global:TkScope[$_]; value = $_; isEnabled = $true } })
+        }
+    }
+}
+
+Describe 'Selected grant request bodies follow the documented shape for each target' {
+    It '<target> uses <property>' -ForEach @(
+        @{ target = 'site'; uri = 'v1.0/sites/site-1/permissions'; property = 'grantedToIdentities' }
+        @{ target = 'unresolved site'; uri = 'v1.0/sites/{{site|records|id}}/permissions'; property = 'grantedToIdentities' }
+        @{ target = 'list'; uri = 'v1.0/sites/site-1/lists/list-1/permissions'; property = 'grantedToV2' }
+        @{ target = 'unresolved list'; uri = 'v1.0/sites/{{site|records|id}}/lists/{{list|records/Contracts|id}}/permissions'; property = 'grantedToV2' }
+        @{ target = 'driveItem'; uri = 'v1.0/drives/drive-1/items/item-1/permissions'; property = 'grantedToV2' }
+        @{ target = 'unresolved driveItem'; uri = 'v1.0/drives/{{drive|onedrive:analyst|id}}/items/{{item|onedrive:analyst/Connector/Shared|id}}/permissions'; property = 'grantedToV2' }
+    ) {
+        $body = InModuleScope M365.Provisioning -Parameters @{ Uri = $uri } { param($Uri) New-M365TkGrantBody -PermissionsUri $Uri -Roles @('read') -AppId 'app-x' -DisplayName 'X' }
+        $body.Keys | Should -Contain $property
+        $body.roles | Should -Be @('read')
+        if ($property -eq 'grantedToV2') { $body.grantedToV2.application.id | Should -Be 'app-x' }
+        else { $body.grantedToIdentities[0].application.id | Should -Be 'app-x' }
+    }
+
+    It 'refuses a target it has no documented body for' {
+        { InModuleScope M365.Provisioning { New-M365TkGrantBody -PermissionsUri 'v1.0/groups/g-1/permissions' -Roles @('read') -AppId 'a' } } | Should -Throw '*UnsupportedGrantTarget*'
+    }
+}
+
+Describe 'Request audit' {
+    BeforeEach {
+        Reset-TkGraph
+        Add-TkBaselineRoutes
+        Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
+        Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
+        Mock -ModuleName M365.Provisioning Start-Sleep { }
+        $null = Get-M365ProvisioningRequestAudit -Reset
+    }
+
+    It 'records read requests by method and path, without the query string' {
+        $null = Get-M365TenantDiscovery
+        $audit = Get-M365ProvisioningRequestAudit
+        $audit.total | Should -Be 1
+        $audit.byMethod.GET | Should -Be 1
+        $audit.writesSent | Should -Be 0
+        $audit.requests[0].path | Should -Be 'v1.0/organization'
+    }
+
+    It 'counts writes the gate refused, and the writes an authorized apply sent' {
+        { InModuleScope M365.Provisioning { Invoke-M365TkGraphRequest -Method POST -Uri 'v1.0/applications' -Body @{} } } | Should -Throw '*MutationNotAuthorized*'
+        (Get-M365ProvisioningRequestAudit).writesRefused | Should -Be 1
+        (Get-M365ProvisioningRequestAudit).writesSent | Should -Be 0
+
+        Add-TkGreenfieldDiscoveryRoutes
+        Add-TkCreateRoutes
+        $config = Get-TkExamplePath 'greenfield.example.json'
+        $plan = New-M365ProvisioningPlan -Path $config
+        $null = Invoke-M365ProvisioningPlan -Path $config -ExpectedPlanDigest $plan.digest -Apply -AllowAdminConsent -AllowPermissionGrant -Confirm:$false
+        $audit = Get-M365ProvisioningRequestAudit -Reset
+        $audit.writesSent | Should -Be @(Get-TkWrites).Count
+        $audit.writesSent | Should -BeGreaterThan 0
+        (Get-M365ProvisioningRequestAudit).total | Should -Be 0 -Because '-Reset clears the audit'
+    }
+}
+
+Describe 'Requested versus granted permissions' {
+    BeforeEach {
+        Reset-TkGraph
+        Add-TkBaselineRoutes
+        Add-TkGraphByObjectIdRoute
+        Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
+        Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
+    }
+    AfterEach { Get-TkWrites | Should -BeNullOrEmpty }
+
+    It 'reports a requested application permission without admin consent as RequestedNotGranted' {
+        Add-TkBrownfieldRoutes
+        $result = Compare-M365ApplicationPermission -AppId $script:appId
+        $row = @($result.rows | Where-Object permission -eq 'Sites.Selected')
+        $row.Count | Should -Be 1
+        $row[0].status | Should -Be 'RequestedNotGranted'
+        $row[0].type | Should -Be 'Application'
+        $result.summary.requestedNotGranted | Should -Be 1
+    }
+
+    It 'classifies granted, missing and left-over permissions, and counts per-user grants without user IDs' {
+        Add-TkBrownfieldRoutes -Converged -ExtraPermission
+        # Left over: an assignment of Files.SelectedOperations.Selected and tenant-wide User.Read, neither requested.
+        Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-client-2/appRoleAssignments' -Response @{ value = @(
+                @{ id = 'ara-1'; resourceId = 'sp-graph'; appRoleId = $global:TkRole['Sites.Selected'] }
+                @{ id = 'ara-2'; resourceId = 'sp-graph'; appRoleId = $global:TkRole['Files.SelectedOperations.Selected'] }) }
+        Add-TkRoute -Pattern ('^v1\.0/oauth2PermissionGrants\?' + (Get-TkFilter "clientId eq 'sp-client-2'")) -Response @{ value = @(
+                @{ id = 'g-1'; resourceId = 'sp-graph'; consentType = 'AllPrincipals'; scope = 'User.Read' }
+                @{ id = 'g-2'; resourceId = 'sp-graph'; consentType = 'Principal'; principalId = 'user-object-secret-id'; scope = 'Files.Read' }) }
+
+        $result = Compare-M365ApplicationPermission -AppId $script:appId
+        $status = @{}
+        foreach ($r in $result.rows) { $status[$r.permission] = $r.status }
+        $status['Sites.Selected'] | Should -Be 'Granted'
+        $status['Sites.Read.All'] | Should -Be 'RequestedNotGranted'
+        $status['Files.SelectedOperations.Selected'] | Should -Be 'GrantedNotRequested'
+        $status['User.Read'] | Should -Be 'GrantedNotRequested'
+        $perUser = @($result.rows | Where-Object permission -eq 'Files.Read')
+        $perUser[0].perUserGrants | Should -Be 1
+        $perUser[0].granted | Should -BeFalse
+        $result.summary.unresolved | Should -Be 0
+        ($result | ConvertTo-Json -Depth 10) | Should -Not -Match 'user-object-secret-id'
+    }
+
+    It 'returns $null for an application that does not exist' {
+        Add-TkRoute -Pattern '^v1\.0/applications\?' -Response @{ value = @() }
+        Compare-M365ApplicationPermission -AppId '33333333-3333-3333-3333-333333333333' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Approved library folder discovery' {
+    BeforeEach {
+        Reset-TkGraph
+        Add-TkBaselineRoutes
+        Add-TkBrownfieldRoutes -Converged
+        Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
+        Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
+    }
+    AfterEach { Get-TkWrites | Should -BeNullOrEmpty }
+
+    It 'reports an existing folder with its grants, a missing folder and a missing library' {
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/' -Status 404
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/2026\?' -Response @{ id = 'item-2026'; name = '2026'; folder = @{ childCount = 0 } }
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-2026/permissions$' -Response @{ value = @(@{ id = 'p-9'; roles = @('read'); grantedToV2 = @{ application = @{ id = $script:appId; displayName = 'Contoso Reporting' } } }) }
+        $state = Get-M365SiteState -Url 'https://contoso.sharepoint.com/sites/finance' -FolderPath 'Quarterly Reports/2026', 'Quarterly Reports/Missing', 'No Such Library/x'
+        $state.folders.Count | Should -Be 3
+        $state.folders[0].exists | Should -BeTrue
+        $state.folders[0].itemId | Should -Be 'item-2026'
+        $state.folders[0].applicationGrants[0].appId | Should -Be $script:appId
+        $state.folders[0].applicationGrants[0].roles | Should -Be @('read')
+        $state.folders[1].exists | Should -BeFalse
+        $state.folders[1].libraryExists | Should -BeTrue
+        $state.folders[2].libraryExists | Should -BeFalse
+    }
+
+    It 'never presents a OneDrive 404 as proof that the OneDrive does not exist' {
+        Add-TkRoute -Pattern '^v1\.0/users/other%40contoso\.onmicrosoft\.com/drive' -Status 404
+        $state = Get-M365OneDriveFolderState -UserPrincipalName 'other@contoso.onmicrosoft.com' -FolderPath 'Connector'
+        $state.provisioned | Should -BeFalse
+        $state.note | Should -Match 'cannot see it'
+    }
+
+    It 'throws on a OneDrive the session is refused, rather than reporting it absent' {
+        Add-TkRoute -Pattern '^v1\.0/users/other%40contoso\.onmicrosoft\.com/drive' -Status 403
+        { Get-M365OneDriveFolderState -UserPrincipalName 'other@contoso.onmicrosoft.com' } | Should -Throw '*Authorization*'
+    }
+}
+
+Describe 'Invoke-M365ReadOnlyValidation.ps1' {
+    BeforeAll {
+        $script:runner = Join-Path $script:root 'scripts/Invoke-M365ReadOnlyValidation.ps1'
+        # Child process: the fake transport is a global function, which takes precedence over the Graph SDK
+        # cmdlet, so no run can authenticate or reach Microsoft 365.
+        $script:wrapper = Join-Path $TestDrive 'Invoke-Runner.ps1'
+        Set-Content -LiteralPath $script:wrapper -Encoding utf8 -Value @'
+param([string]$Scenario, [string]$ScopePath, [string]$OutputDirectory)
+. $env:TK_HARNESS
+Reset-TkGraph
+Add-TkBaselineRoutes
+Add-TkBrownfieldRoutes -Converged
+Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-graph\?' -Response @{ id = 'sp-graph'; appId = $global:TkGraphAppId; displayName = 'Microsoft Graph'; appRoles = @(@{ id = $global:TkRole['Sites.Selected']; value = 'Sites.Selected'; allowedMemberTypes = @('Application') }); oauth2PermissionScopes = @() }
+Add-TkRoute -Pattern '^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive' -Response @{ id = 'od-1'; driveType = 'business' }
+Add-TkRoute -Pattern '^v1\.0/drives/(od-1|drive-qr)/root:/' -Status 404
+if ($Scenario -eq 'SiteForbidden') { Add-TkRoute -Pattern '^v1\.0/sites/site-fin/lists\?' -Status 403 }
+function global:Invoke-MgGraphRequest { param($Method, $Uri, $Body, $ContentType, $ErrorAction) Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
+function global:Get-MgContext { New-TkContext }
+function global:Connect-MgGraph { throw 'Connect-MgGraph is not allowed in tests.' }
+& $env:TK_RUNNER -ScopePath $ScopePath -OutputDirectory $OutputDirectory -Quiet
+$code = $LASTEXITCODE
+Set-Content -LiteralPath (Join-Path $OutputDirectory 'fake-calls.json') -Value (ConvertTo-Json -InputObject @($global:TkGraph.Calls | ForEach-Object { @{ method = $_.Method; uri = $_.Uri } }) -Depth 5)
+exit $code
+'@
+        function script:Invoke-Runner {
+            param([hashtable]$Scope, [string]$Scenario = 'Default')
+            $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $dir
+            $scopePath = Join-Path $dir 'scope.json'
+            Set-Content -LiteralPath $scopePath -Value ($Scope | ConvertTo-Json -Depth 10) -Encoding utf8
+            $out = Join-Path $dir 'out'
+            $env:TK_HARNESS = (Resolve-Path "$PSScriptRoot/../TestHarness.ps1").Path
+            $env:TK_RUNNER = $script:runner
+            $null = & pwsh -NoProfile -NonInteractive -File $script:wrapper -Scenario $Scenario -ScopePath $scopePath -OutputDirectory $out 2>&1
+            $code = $LASTEXITCODE
+            $record = if (Test-Path (Join-Path $out 'validation.json')) { Get-Content (Join-Path $out 'validation.json') -Raw | ConvertFrom-Json } else { $null }
+            $calls = if (Test-Path (Join-Path $out 'fake-calls.json')) { @(Get-Content (Join-Path $out 'fake-calls.json') -Raw | ConvertFrom-Json) } else { @() }
+            [pscustomobject]@{ ExitCode = $code; Record = $record; Calls = $calls; Out = $out }
+        }
+        function script:New-Scope {
+            param([string]$TenantId = $global:TkTenant)
+            $scope = Get-Content -LiteralPath (Get-TkExamplePath 'validation-scope.example.json') -Raw | ConvertFrom-Json -AsHashtable
+            $scope.tenantId = $TenantId
+            $scope.sites[0].folders = @('Quarterly Reports/2026')
+            $scope
+        }
+    }
+
+    It 'reads only the approved scope, exports, plans, writes evidence and proves no write was sent' {
+        $r = Invoke-Runner -Scope (New-Scope)
+        $r.ExitCode | Should -Be 0
+        $r.Record.status | Should -Be 'Succeeded'
+        $r.Record.requestAudit.writesSent | Should -Be 0
+        $r.Record.requestAudit.writesRefused | Should -Be 0
+        @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
+        @($r.Record.steps.step) | Should -Contain 'PermissionComparison'
+        @($r.Record.steps.step) | Should -Contain 'ChangePlan'
+        ($r.Record.steps | Where-Object step -eq 'ChangePlan').result.status | Should -Be 'NoChanges'
+        ($r.Record.steps | Where-Object step -eq 'OneDriveState').result.provisioned | Should -BeTrue
+        foreach ($file in 'validation.json', 'export.json', 'plan.json', 'requests.json') { Join-Path $r.Out $file | Should -Exist }
+        $r.Record.requestAudit.total | Should -Be @($r.Calls).Count -Because 'the audit accounts for every request the transport sent'
+        (Get-ChildItem $r.Out -File | Get-Content -Raw) -join "`n" | Should -Not -Match ([regex]::Escape($global:TkDecoy))
+    }
+
+    It 'stops after the binding check when the session belongs to another tenant' {
+        $r = Invoke-Runner -Scope (New-Scope -TenantId $global:TkOtherTenant)
+        $r.ExitCode | Should -Be 3
+        $r.Record.status | Should -Be 'PreconditionFailed'
+        @($r.Record.steps) | Should -BeNullOrEmpty
+        @($r.Calls | Where-Object { $_.uri -notmatch '^v1\.0/organization' }) | Should -BeNullOrEmpty -Because 'nothing but the organization is read before binding passes'
+    }
+
+    It 'rejects a scope without an owner approval record (exit 2) and contacts nothing' {
+        $scope = New-Scope
+        $scope.Remove('approval')
+        $r = Invoke-Runner -Scope $scope
+        $r.ExitCode | Should -Be 2
+        @($r.Calls) | Should -BeNullOrEmpty
+    }
+
+    It 'records a failed read, continues with the others, and exits 7 with no write sent' {
+        $r = Invoke-Runner -Scope (New-Scope) -Scenario SiteForbidden
+        $r.ExitCode | Should -Be 7
+        $site = $r.Record.steps | Where-Object step -eq 'SiteState'
+        $site.status | Should -Be 'Failed'
+        $site.classification | Should -Be 'Authorization'
+        ($r.Record.steps | Where-Object step -eq 'PermissionComparison').status | Should -Be 'Succeeded'
+        $r.Record.requestAudit.writesSent | Should -Be 0
+    }
+}
+
+Describe 'Build-M365ProvisioningPackage.ps1' {
+    It 'builds a reproducible zip whose manifest matches every packaged file' {
+        $script = Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1'
+        $a = & pwsh -NoProfile -NonInteractive -Command "& '$script' -OutputDirectory '$(Join-Path $TestDrive 'a')' -AllowDirty | ConvertTo-Json" | ConvertFrom-Json
+        $b = & pwsh -NoProfile -NonInteractive -Command "& '$script' -OutputDirectory '$(Join-Path $TestDrive 'b')' -AllowDirty | ConvertTo-Json" | ConvertFrom-Json
+        $a.sha256 | Should -Match '^[0-9a-f]{64}$'
+        $b.sha256 | Should -Be $a.sha256 -Because 'the same source and runtime give the same bytes'
+
+        $extract = Join-Path $TestDrive 'x'
+        Expand-Archive -LiteralPath $a.package -DestinationPath $extract
+        $manifest = Get-Content (Join-Path $extract 'package-manifest.json') -Raw | ConvertFrom-Json
+        $manifest.version | Should -Be (Import-PowerShellDataFile (Join-Path $script:root 'src/M365.Provisioning/M365.Provisioning.psd1')).ModuleVersion
+        foreach ($file in $manifest.files) {
+            (Get-FileHash -LiteralPath (Join-Path $extract $file.path) -Algorithm SHA256).Hash.ToLowerInvariant() | Should -Be $file.sha256
+        }
+        @($manifest.files.path) | Should -Contain 'scripts/Invoke-M365Setup.ps1'
+        @($manifest.files.path) | Should -Contain 'src/M365.Provisioning/M365.Provisioning.psd1'
+        @($manifest.files.path) | Should -Contain 'docs/integration-contract.md'
+        @(Get-ChildItem $extract -Recurse -File).Count | Should -Be (@($manifest.files).Count + 1)
+        (Get-Content "$($a.package).sha256" -Raw) | Should -Match "^$($a.sha256)  "
+    }
+}

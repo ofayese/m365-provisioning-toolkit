@@ -1,6 +1,6 @@
 @{
     RootModule        = 'M365.Provisioning.psm1'
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.2.0'
     GUID              = '8d0f4b7e-3a52-4c51-9d0e-6f1f6c2b9a41'
     Author            = 'ITECH Development Charities'
     CompanyName       = 'ITECH Development Charities'
@@ -11,9 +11,11 @@
     # RequiredModules so that offline validation and unit tests run without it; commands that reach the tenant
     # check for it at run time.
     FunctionsToExport = @(
+        'Compare-M365ApplicationPermission',
         'Export-M365ProvisioningConfiguration',
         'Get-M365ApplicationState',
         'Get-M365OneDriveFolderState',
+        'Get-M365ProvisioningRequestAudit',
         'Get-M365ProvisioningRequiredScope',
         'Get-M365ProvisioningRollbackPlan',
         'Get-M365SiteState',

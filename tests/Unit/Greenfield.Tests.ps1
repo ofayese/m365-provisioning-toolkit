@@ -97,7 +97,15 @@ Describe 'Greenfield apply' {
         ($writes | Where-Object Uri -eq 'v1.0/servicePrincipals').Body.appId | Should -Be 'dddddddd-0000-0000-0000-000000000001'
         @($writes | Where-Object Uri -like '*appRoleAssignedTo').Body.principalId | Sort-Object -Unique | Should -Be 'sp-client-1'
         ($writes | Where-Object Uri -eq 'v1.0/oauth2PermissionGrants').Body.scope | Should -Be 'User.Read'
-        ($writes | Where-Object Uri -eq 'v1.0/sites/site-1/lists/list-1/permissions').Body.grantedToIdentities[0].application.id | Should -Be 'dddddddd-0000-0000-0000-000000000001'
+        # Body shapes as Microsoft Learn documents them: list and driveItem grants use grantedToV2 (one identity set).
+        $listGrant = ($writes | Where-Object Uri -eq 'v1.0/sites/site-1/lists/list-1/permissions').Body
+        $listGrant.grantedToV2.application.id | Should -Be 'dddddddd-0000-0000-0000-000000000001'
+        $listGrant.Keys | Should -Not -Contain 'grantedToIdentities'
+        $folderGrant = @($writes | Where-Object Uri -match '^v1\.0/drives/od-drive-1/items/[^/{]+/permissions$')
+        $folderGrant.Count | Should -Be 1
+        $folderGrant[0].Body.grantedToV2.application.id | Should -Be 'dddddddd-0000-0000-0000-000000000001'
+        $folderGrant[0].Body.roles | Should -Be @('read')
+        $folderGrant[0].Body.Keys | Should -Not -Contain 'grantedToIdentities'
         @($writes | Where-Object Uri -eq 'v1.0/drives/drive-1/root:/Inbound:/children').Count | Should -Be 1
         @($writes | Where-Object Uri -match '\{\{') | Should -BeNullOrEmpty
     }

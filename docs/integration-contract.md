@@ -1,11 +1,13 @@
-# Integration contract — M365.Provisioning 0.1.0
+# Integration contract — M365.Provisioning 0.2.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **1.0**. It covers the configuration schema 1.0, the envelope schema 1.0 and the document kinds
-`plan`, `journal`, `rollbackPlan`, `rollbackJournal` and `drift`. A breaking change raises the major version of the
+Contract version: **1.1** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
+the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
+`rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
+consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
 affected schema and is listed in the changelog. Additive fields are not breaking changes, so consumers must ignore
 fields they do not know.
 
@@ -50,11 +52,16 @@ The script never signs in on its own. The caller either:
 | 6 | `AuthorizationRequired` | A human approval is missing: `-Apply`, a tier switch, or a fresh digest (`message` says which). |
 | 7 | `PartiallyApplied`, `Failed` | The journal is written. Show it, and offer the rollback plan. |
 
+`scripts/Invoke-M365ReadOnlyValidation.ps1` (1.1) uses the same codes for its `readOnlyValidation` record: 0
+`Succeeded`; 1 `UnexpectedError` or `MutationDetected` (a write was sent or attempted: treat it as an incident); 2
+`InvalidScope`; 3 `PreconditionFailed` (not connected, or bound to another tenant; nothing else was read); 7
+`PartiallyCompleted` (some reads failed; no write was sent).
+
 ## 3. Envelope (schema `src/M365.Provisioning/schemas/m365-provisioning.envelope.v1.schema.json`)
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.1.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.2.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -126,7 +133,10 @@ findings) and `plan`.
 | `Test-M365TenantBinding -ExpectedTenantId [-VerifiedDomain]` | Binding checks | Graph | — |
 | `Get-M365ApplicationState -AppId / -Key / -DisplayName` | Registration, service principal, consent, credential metadata | Graph | — |
 | `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | — |
+| `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants | Graph | — |
 | `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants | Graph | — |
+| `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | — |
+| `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | — | — |
 | `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | — |
 | `Test-M365ProvisioningDrift -Path / -Configuration` | Drift document | Graph | — |
 | `Export-M365ProvisioningConfiguration` | Brownfield configuration that adopts what exists; validated before return | Graph | local file |
@@ -159,6 +169,10 @@ first, and `-Connect` requests the first.
 | WriteFiles | folders | Files.ReadWrite.All, Sites.ReadWrite.All, … |
 | WriteSelectedGrants | Selected-scope grants | Sites.FullControl.All |
 
+Selected grant request bodies follow Microsoft Graph v1.0 as documented: `grantedToIdentities` (array) for a site,
+`grantedToV2` (one identity set) for a list and for a driveItem (library folder, OneDrive folder). 0.1.0 sent the
+site shape to every target; see `CHANGELOG.md`.
+
 Delegated sessions also need a directory role that allows the operation; Graph enforces that, not this table. For
 example, granting admin consent needs Privileged Role Administrator or Cloud Application Administrator, depending on
 the permission. Reading or writing Selected grants requires `Sites.FullControl.All` on the **operator's** session.
@@ -173,3 +187,82 @@ recording baselines; those stay with the connector. A typical installer sequence
 1. `Validate` → 2. `Permissions` → 3. `Plan` (present it; record its digest and the operator's approval) →
 4. `Apply -PlanDigest <digest> -Apply` with only the tier switches the operator approved →
 5. connector-side acceptance → 6. on failure, `Rollback` (plan, approve its digest, then apply).
+
+## 8. Authentication, approval and boundaries
+
+**Authentication.** The toolkit never stores, reads or prints credentials or tokens. It uses the Microsoft Graph
+session of the calling process (`Connect-MgGraph`), or signs in interactively with `-Connect` (setup script only).
+Delegated sign-in by an administrator is the supported mode. App-only sessions work through the same transport, but
+no run has used one; the consumer owns the client credential if it uses one. Multi-factor authentication is
+completed by the person who signs in; the toolkit never automates it.
+
+**Approval.** Each change is approved by a human, and the approval is bound to an exact digest:
+
+| What changes | Needed on the call | Approved by |
+|---|---|---|
+| Any write | `-Mode Apply`, `-Apply`, `-PlanDigest <digest of the reviewed plan>` | Operator who reviewed the plan |
+| Tenant-wide consent | plus `-AllowAdminConsent` | An administrator allowed to consent |
+| Selected grants | plus `-AllowPermissionGrant` | The owner of the resource being granted |
+| Graph beta site creation | plus `-AllowBeta` | Operator |
+| Any delete | `-Mode Rollback`, `-Apply`, `-AllowDestructive`, `-PlanDigest <rollback digest>` | Operator; deletes of lists, columns, folders and grants are permanent |
+
+A consumer must show the plan and record who approved which digest. It must never pass a digest it did not show.
+
+**Read-only guarantees.** `Validate`, `Permissions`, `Discover`, `Plan`, `Drift` and `Export`, every `Get-*`,
+`Test-*`, `Compare-*` and `New-M365ProvisioningPlan` function, and `scripts/Invoke-M365ReadOnlyValidation.ps1` send
+only GET requests. This is enforced in one place: the transport refuses any other method unless an authorized apply
+is running (`MutationNotAuthorized`). `Get-M365ProvisioningRequestAudit` counts what was sent, so a consumer can
+prove a run was read-only (`writesSent = 0`). `Export` writes one local file and nothing remotely.
+
+**Mutation boundaries.** An apply changes only what its approved plan lists, in the plan's order, and stops at the
+first failure. It never removes undeclared permissions, never lowers a grant, never changes a column's type, never
+replaces an existing folder (`conflictBehavior=fail`), never adopts an application by display name, and never deletes
+outside a rollback.
+
+**Error handling.** Every failure is classified with one fixed word (`Authorization`, `NotFound`, `Conflict`,
+`BadRequest`, `Throttled`, `ServiceUnavailable`, `MutationNotAuthorized`, `Unclassified`, …) and mapped to an exit
+code (§2). Reads retry 429, 503 and 504; writes retry only 429, because the request was not processed. Retries are
+bounded (4 attempts, honoring `Retry-After` up to 120 s). A failed apply writes its journal; the consumer shows it
+and offers the rollback plan.
+
+**Secret-free JSON.** Envelopes, plans, journals, discovery output, validation records and request audits contain
+no tokens, no credential values or hints, no signed-in account name and no service response text. Credentials
+appear only as metadata (type, key ID, display name, expiry). Tests assert this with a token-shaped decoy. Outputs do
+name real tenants, users and resources: store them as evidence, not in source control.
+
+## 9. Supported and unsupported operations
+
+Supported: tenant discovery and binding; application create, adopt and additive update; service principal
+creation; requested versus granted permissions; admin consent (application and delegated, tenant-wide); Selected
+grants on sites, libraries, library folders and OneDrive folders (create, raise, report drift); Microsoft 365
+group sites; communication sites and team sites without a group (Graph beta); libraries; columns (text, choice,
+dateTime, boolean, number); folders; export; drift; journaled rollback.
+
+Not supported: credential creation or rotation; revoking consent or grants outside a rollback (a grant the toolkit
+did not create is reported, never removed); per-user delegated consent; OneDrive provisioning (Graph cannot do it);
+site deletion through Graph for beta-created sites (manual rollback step); content types; navigation; SharePoint
+group and user permissions; group membership; file content of any kind; Selected grants on individual list items
+or files (folders only). A request for one of these is rejected by the configuration schema or reported as a
+`Blocked` or `NotImplemented` finding; it is never attempted silently.
+
+## 10. Consuming the toolkit locally (no package feed)
+
+Integration does not need a published module. Build a package from a committed revision:
+
+```powershell
+./scripts/Build-M365ProvisioningPackage.ps1        # -> artifacts/M365.Provisioning-<version>.zip and .zip.sha256
+```
+
+The zip keeps the repository layout and contains `package-manifest.json` (version, contract version, source commit,
+`sourceClean`, and the SHA-256 and size of every file). It is reproducible for the same commit and .NET runtime.
+
+The consumer:
+1. pins the version **and** the zip's SHA-256, and checks the hash before extracting;
+2. extracts to a private, versioned directory, for example `<consumer>/vendor/M365.Provisioning/<version>/`;
+3. checks every file against `package-manifest.json`, and refuses a package with `sourceClean = false`;
+4. calls `pwsh -NoProfile -File <dir>/scripts/Invoke-M365Setup.ps1 …`, or imports
+   `<dir>/src/M365.Provisioning/M365.Provisioning.psd1`;
+5. needs PowerShell 7.4+ and `Microsoft.Graph.Authentication` 2.x (2.41.x tested locally), installed by the consumer.
+
+An upgrade is a new pinned version and hash. Plans and digests do not carry over between tool versions.
+

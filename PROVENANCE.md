@@ -7,9 +7,12 @@ The source was only read; it was not modified.
 ## Licensing
 
 The source repository has no license file. This is a bounded finding (NOT_FOUND_IN_DECLARED_SCOPE): its root and
-full file listing at the commit above. Both repositories belong to the same owner (itechdc), and reuse here is
-internal to that owner. **This repository also carries no license.** Choosing one, or publishing the toolkit, is an
-open owner decision. Until the owner decides, neither repository should be published or redistributed.
+full file listing at the commit above. The absence of a license grants no redistribution right; it means all rights
+are reserved by the copyright holder. Both repositories are under the same owner account (itechdc), and reuse here
+is internal to that owner. **This repository also carries no license**, and the module manifest says
+"(c) ITECH Development Charities. All rights reserved." Choosing a license, or publishing the toolkit, is an open
+owner decision (B2). Until the owner decides, neither repository and no package built from them is published or
+redistributed. The assessment and the options are below.
 
 ## Reused and adapted items
 
@@ -20,7 +23,7 @@ open owner decision. Until the owner decides, neither repository should be publi
 | `src/M365.Provisioning/Private/Common.ps1` (`New-M365TkCheck`) | `Private/New-M365ValidationResult.ps1` | `85b6b1e03db690b4` | Same parameters and status vocabulary; camelCase output properties for JSON. |
 | `tests/Invoke-CiPesterValidation.ps1` | `tests/Invoke-CiPesterValidation.ps1` | `1601ea8f5d17ca16` | Module path changed; provenance line added. |
 | `tests/Invoke-CiAnalyzerGate.ps1` | `tests/Invoke-CiAnalyzerGate.ps1` | `be5c89ba745a0fe9` | Unchanged except for the provenance line and LF line endings. |
-| `.github/workflows/pester.yml` | `.github/workflows/pester.yml` | `42d902f1acf12b6c` | Unchanged except for the provenance line (pinned action SHAs kept). Not pushed. |
+| `.github/workflows/pester.yml` | `.github/workflows/pester.yml` | `42d902f1acf12b6c` | Unchanged except for the provenance line (pinned action SHAs kept). Not pushed. Not in the package. |
 | `.gitignore` | `.gitignore` | `19de7a2e8d4aae6a` | Adapted: JSON configurations, journals and rollback journals are ignored. |
 
 Full SHA-256 values are in `docs/gate-record.json`.
@@ -33,3 +36,51 @@ that one transport, one write gate and one permission model cover applications, 
 paths were not copied. The source keeps them, and they are unchanged.
 
 Nothing was taken from the LiZ connector or its environment.
+
+## Classification (B2 assessment, 0.2.0)
+
+| Class | Items | Source of the rights |
+|---|---|---|
+| Original implementation (the source) | `itechdc/m365-collaboration-automation` at `1b1bca4` (verified clean and unchanged, 2026-12-08) | Owner of that repository |
+| Directly reused (copied unchanged except a provenance line) | `tests/Invoke-CiAnalyzerGate.ps1`, `.github/workflows/pester.yml` | Owner of the source |
+| Adapted (rewritten from source logic) | `Private/Graph.ps1` (status, classification, retry), `Public/Test-M365TenantBinding.ps1`, `Private/Common.ps1` (`New-M365TkCheck`), `tests/Invoke-CiPesterValidation.ps1`, `.gitignore` | Owner of the source |
+| Independently developed in this repository | Everything else: the other module files, both schemas plus the validation-scope schema, `scripts/*`, `tests/Unit/*`, `tests/TestHarness.ps1`, `docs/*`, `examples/*`, `CHANGELOG.md` | Owner of this repository (written with AI assistance; see below) |
+| Third-party code copied into this repository | None found. Graph request and body shapes follow Microsoft Learn API reference as facts; no sample code is copied | — |
+
+## Third-party dependencies
+
+None is bundled: the package (`scripts/Build-M365ProvisioningPackage.ps1`) contains only files listed above. Each
+dependency is installed by whoever runs the toolkit, under that dependency's own terms.
+
+| Dependency | Used for | Version | Declared terms (from the installed module manifest) | Obligation on this repository |
+|---|---|---|---|---|
+| PowerShell | Runtime | 7.4+ (tested 7.6.10) | MIT (PowerShell project) | None: not bundled |
+| Microsoft.Graph.Authentication | Runtime (`Connect-MgGraph`, `Invoke-MgGraphRequest`) | 2.x (tested 2.41.x) | `LicenseUri` = https://aka.ms/devservicesagreement (Microsoft Developer Services Agreement). The GitHub project's own license file was not checked in this cycle | None while not bundled. If ever bundled, its terms need review first |
+| Pester | Tests only | 5.7.1, 6.2.0 | Apache-2.0 | None: not bundled |
+| PSScriptAnalyzer | Analyzer gate only | 1.25.0 | License link to the project's LICENSE file (MIT is expected; not verified here) | None: not bundled |
+| actions/checkout, actions/upload-artifact | CI workflow (not pushed, not run) | Pinned commit SHAs | GitHub Actions' own licenses | None: referenced, not copied |
+
+## Unresolved before any redistribution
+
+1. **Ownership.** Confirm that the itechdc account and "ITECH Development Charities" are the same legal owner, and
+   that this owner holds the rights to the source repository's code (authors, contributors, any employment or
+   contractor agreements).
+2. **AI-assisted authorship.** Most of this repository was written with an AI assistant at the owner's direction.
+   The owner should confirm its position on owning and licensing that output under its own policy and jurisdiction.
+3. **Microsoft.Graph.Authentication terms.** Not an issue while it is not bundled. Review before ever bundling it.
+4. **Microsoft and other trademarks** in names and documentation are descriptive only. Check them before any public
+   name is chosen.
+
+## Licensing options (for owner disposition; none is selected)
+
+| Option | Effect | Fits when |
+|---|---|---|
+| A. Keep proprietary, internal ("All rights reserved", current state) | No external use or redistribution | The toolkit stays an internal tool. Consumers inside the owner's organization (for example Akole) use it under internal policy |
+| B. MIT | Very permissive; attribution kept | Wide reuse wanted, minimal obligations |
+| C. Apache-2.0 | Permissive, with an explicit patent grant and NOTICE handling | Wide reuse wanted, with clearer patent and contribution terms |
+| D. Source-available or internal-use license | Visible source, restricted use | Partners need to read the code, but redistribution is not wanted |
+
+Any of B–D needs the same license applied to the adapted parts of the source repository first (the owner licenses
+its own code), and a `LICENSE` file plus a manifest `LicenseUri` here. The dependencies above do not constrain the
+choice while they are not bundled.
+

@@ -3,6 +3,9 @@
 config/*
 !config/*.example.json
 
+# Locally built packages (scripts/Build-M365ProvisioningPackage.ps1)
+artifacts/
+
 # Test and analysis output
 TestResults/
 coverage.xml

@@ -37,7 +37,9 @@ Describe 'Brownfield adoption' {
         @($update.body.Keys) | Should -Be @('tags')
         $update.body.tags | Should -Be @('m365prov:key:existing-reporting-app')
         $update.rollback.body.tags.Count | Should -Be 0
+        # A site grant keeps the documented grantedToIdentities array (site-post-permissions).
         $plan.actions[2].body.grantedToIdentities[0].application.id | Should -Be '22222222-2222-2222-2222-222222222222'
+        $plan.actions[2].body.Keys | Should -Not -Contain 'grantedToV2'
     }
 
     It 'never removes undeclared permissions; it reports them as drift' {

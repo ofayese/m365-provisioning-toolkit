@@ -29,12 +29,17 @@ function Get-M365SiteState {
     .DESCRIPTION
     Permission listings need Sites.FullControl.All. When the session cannot read them, 'applicationGrants' is
     $null and 'notChecked' says so; absence of evidence is never reported as "no grants".
+    -FolderPath takes '<library name>/<folder path>' entries. Each is reported under 'folders' with its item ID and
+    application grants, or with exists = $false when the library or folder is absent.
     .OUTPUTS
     The state, or $null when no site exists at the URL.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
-    param([Parameter(Mandatory)][ValidatePattern('^https://[^/]+/(sites|teams)/[^/]+/?$')][string]$Url)
+    param(
+        [Parameter(Mandatory)][ValidatePattern('^https://[^/]+/(sites|teams)/[^/]+/?$')][string]$Url,
+        [ValidatePattern('^[^/]+/.+$')][string[]]$FolderPath = @()
+    )
 
     $site = Get-M365TkSiteByUrl -Url $Url
     if (-not $site) { return $null }
@@ -63,12 +68,23 @@ function Get-M365SiteState {
             applicationGrants = & $readGrants "v1.0/sites/$($site.id)/lists/$($list.id)/permissions" "library '$($list.displayName)'"
         }
     }
+    $folders = foreach ($entry in $FolderPath) {
+        $libraryName, $path = $entry -split '/', 2
+        $library = @($libraries | Where-Object name -eq $libraryName) | Select-Object -First 1
+        $state = if ($library) { Get-M365TkDriveFolderState -DriveId $library.driveId -FolderPath $path } else { $null }
+        [pscustomobject][ordered]@{
+            library = $libraryName; libraryExists = [bool]$library; path = $path; exists = [bool]$state
+            itemId = $(if ($state) { $state.itemId } else { $null }); isFolder = $(if ($state) { $state.isFolder } else { $null })
+            applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
+        }
+    }
     [pscustomobject][ordered]@{
         id                = "$($site.id)"
         webUrl            = "$($site.webUrl)"
         displayName       = "$($site.displayName)"
         applicationGrants = & $readGrants "v1.0/sites/$($site.id)/permissions" 'the site'
         libraries         = @($libraries)
+        folders           = @($folders)
         notChecked        = $notChecked.ToArray()
     }
 }
@@ -78,7 +94,10 @@ function Get-M365OneDriveFolderState {
     .SYNOPSIS
     Read-only discovery of a user's OneDrive and, optionally, one folder and its application grants.
     .OUTPUTS
-    State with provisioned = $false when the user has no OneDrive; folder = $null when the folder is absent.
+    State with provisioned = $false when Graph returns 404 for the user's drive; folder = $null when the folder is
+    absent. A 404 also comes back when a delegated session cannot see that user's OneDrive (the signed-in
+    administrator is not one of its site collection administrators), so 'note' says that provisioned = $false is
+    not proof of absence. An Authorization failure throws.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -87,20 +106,12 @@ function Get-M365OneDriveFolderState {
         [string]$FolderPath
     )
     $drive = Get-M365TkGraphResource -Uri "v1.0/users/$([uri]::EscapeDataString($UserPrincipalName))/drive?`$select=id,driveType,webUrl"
-    if (-not $drive) { return [pscustomobject][ordered]@{ userPrincipalName = $UserPrincipalName; provisioned = $false; driveId = $null; folder = $null } }
-    $folder = $null
-    if ($FolderPath) {
-        $item = Get-M365TkGraphResource -Uri "v1.0/drives/$($drive.id)/root:/$(ConvertTo-M365TkPathSegment $FolderPath)?`$select=id,name,folder,webUrl"
-        if ($item) {
-            $grants = $null
-            $note = $null
-            try { $grants = @(Get-M365TkApplicationPermission -PermissionsUri "v1.0/drives/$($drive.id)/items/$($item.id)/permissions" | ForEach-Object { [pscustomobject][ordered]@{ permissionId = $_.Id; appId = $_.AppId; displayName = $_.DisplayName; roles = $_.Roles } }) }
-            catch {
-                if ($_.Exception.Data['Classification'] -ne 'Authorization') { throw }
-                $note = 'Application grants were not readable (Authorization).'
-            }
-            $folder = [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool]$item.folder; webUrl = "$($item.webUrl)"; applicationGrants = $grants; notChecked = $note }
+    if (-not $drive) {
+        return [pscustomobject][ordered]@{
+            userPrincipalName = $UserPrincipalName; provisioned = $false; driveId = $null; folder = $null
+            note = 'Graph returned 404 for this OneDrive: it is not provisioned, or this session cannot see it. Confirm in the SharePoint admin center before treating it as absent.'
         }
     }
+    $folder = if ($FolderPath) { Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $FolderPath } else { $null }
     [pscustomobject][ordered]@{ userPrincipalName = $UserPrincipalName; provisioned = $true; driveId = "$($drive.id)"; driveType = "$($drive.driveType)"; folder = $folder }
 }

@@ -94,5 +94,28 @@ directory roles the plan needs.
 ## E. Credential hygiene
 
 Plans report expiring or expired client secrets and certificates as Warning findings. The toolkit never reads or
-prints credential values. Rotation (`addKey` / `addPassword`) is not automated in 0.1.0: rotate in the Entra admin
+prints credential values. Rotation (`addKey` / `addPassword`) is not automated (0.2.0): rotate in the Entra admin
 center or with your secret-management process, then plan again to confirm the warning is gone.
+
+## F. Read-only validation of an approved scope
+
+Use this before any apply in a tenant the toolkit has not touched yet. It reads, exports and plans; it changes
+nothing. The full procedure, permissions and consent cautions are in `docs/b1-tenant-validation.md`.
+
+1. Copy `examples/validation-scope.example.json` to `config/<name>.json` (ignored by Git). List only the
+   owner-approved tenant, application IDs, site URLs, library folders (`<library>/<path>`) and OneDrive folders,
+   and fill in `approval`.
+2. Sign in yourself, in a new PowerShell 7 session, with read scopes only and no token cache on disk:
+   ```powershell
+   Connect-MgGraph -TenantId <tenant-id> -ContextScope Process -NoWelcome `
+       -Scopes User.Read, Application.Read.All, Directory.Read.All, Sites.Read.All, Files.Read.All
+   ```
+   If the sign-in asks for consent, cancel it: a consent prompt means a new grant, which needs its own approval.
+3. Run:
+   ```powershell
+   ./scripts/Invoke-M365ReadOnlyValidation.ps1 -ScopePath ./config/<name>.json -OutputDirectory ./evidence/<run>
+   ```
+   Exit 0: everything was read. Exit 7: some reads failed (see `steps`). Exit 3: wrong tenant or not signed in; nothing
+   else was read. Exit 1 with `MutationDetected`: stop and report it as an incident.
+4. Check `validation.json`: `requestAudit.writesSent` and `writesRefused` must be 0. Then `Disconnect-MgGraph`.
+

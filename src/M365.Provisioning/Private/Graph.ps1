@@ -9,6 +9,14 @@
 # Set only by Invoke-M365TkAction while an authorized apply runs. $null means "read-only".
 $script:M365TkWriteGate = $null
 
+# Every request handed to Invoke-MgGraphRequest (each attempt and each page), as method and path only: no query
+# string, body or response. Read through Get-M365ProvisioningRequestAudit; it proves what a run sent.
+# Counts per method are exact; detailed entries stop at M365TkRequestAuditLimit and set 'truncated'.
+$script:M365TkRequestAudit = [Collections.Generic.List[object]]::new()
+$script:M365TkRequestCount = @{}
+$script:M365TkRequestAuditLimit = 10000
+$script:M365TkRefusedWrites = 0
+
 function Get-M365TkHttpStatus {
     # Returns the HTTP status of a Graph failure, or 0 when none is recognized (never retried).
     param([Parameter(Mandatory)][Management.Automation.ErrorRecord]$ErrorRecord)
@@ -70,7 +78,8 @@ function Invoke-M365TkGraphRequest {
 
     Assert-M365TkGraphUri -Uri $Uri
     if ($Method -ne 'GET' -and -not $script:M365TkWriteGate) {
-        $ex = [InvalidOperationException]::new("M365.Provisioning refused $Method $Uri outside an authorized apply (MutationNotAuthorized).")
+        $script:M365TkRefusedWrites++
+        $ex =[InvalidOperationException]::new("M365.Provisioning refused $Method $Uri outside an authorized apply (MutationNotAuthorized).")
         $ex.Data['Classification'] = 'MutationNotAuthorized'
         throw $ex
     }
@@ -113,6 +122,10 @@ function Invoke-M365TkGraphSingle {
             if ($null -ne $Body) {
                 $request.Body = ConvertTo-M365TkJson -InputObject $Body
                 $request.ContentType = 'application/json'
+            }
+            $script:M365TkRequestCount[$Method] = 1 + [int]$script:M365TkRequestCount[$Method]
+            if ($script:M365TkRequestAudit.Count -lt $script:M365TkRequestAuditLimit) {
+                $script:M365TkRequestAudit.Add([pscustomobject][ordered]@{ method = $Method; path = ($Uri -split '\?', 2)[0]; attempt = $attempt })
             }
             return Invoke-MgGraphRequest @request
         }

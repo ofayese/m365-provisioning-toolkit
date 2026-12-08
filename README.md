@@ -34,16 +34,24 @@ consumer; its installer integrates through [docs/integration-contract.md](docs/i
 ./scripts/Invoke-M365Setup.ps1 -Mode Plan -ConfigurationPath ./config/<tenant>.json -Connect -OutputPath ./evidence/plan.json
 ```
 
-See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDrive and rollback procedures.
+See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDrive, rollback and read-only
+validation procedures. Consumers without a package feed use the local package
+(`scripts/Build-M365ProvisioningPackage.ps1`, see [docs/integration-contract.md](docs/integration-contract.md) §10).
 
-## Capability status (0.1.0)
+## Capability status (0.2.0)
+
+Every row is TESTED offline against a fake Graph router. Nothing has yet been VERIFIED against a real tenant
+(see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
 
 | Capability | Status |
 |---|---|
 | Tenant discovery and binding | Implemented |
+| Requested versus granted permission comparison | Implemented (0.2.0) |
+| Read-only validation run over an approved scope, with a zero-write request audit | Implemented (0.2.0) |
+| Library folder and OneDrive folder discovery, with application grants | Implemented |
 | Application create, adopt and additive update (redirect URIs, required permissions, tag) | Implemented |
 | Admin consent: application (app role assignments) and delegated (AllPrincipals grants) | Implemented |
-| Selected grants on sites, libraries, folders and OneDrive folders (create, raise, drift) | Implemented |
+| Selected grants on sites, libraries, folders and OneDrive folders (create, raise, drift) | Implemented; list and driveItem request bodies corrected in 0.2.0 |
 | Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
 | Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |
 | Configuration export (brownfield), drift detection, journal-based rollback | Implemented |
