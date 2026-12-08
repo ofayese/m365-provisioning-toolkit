@@ -1,0 +1,25 @@
+# Adapted from itechdc/m365-collaboration-automation .gitignore.
+# Local tenant configurations: only examples are committed.
+config/*
+!config/*.example.json
+
+# Test and analysis output
+TestResults/
+coverage.xml
+*.clixml
+
+# Local evidence, plans, journals and logs: they name real tenants and resources.
+evidence/
+logs/
+*.journal.json
+*.rollback.json
+
+# Secrets and certificates
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.pem
+*.cer
+*.crt

@@ -1,0 +1,66 @@
+# m365-provisioning-toolkit
+
+`M365.Provisioning` is a PowerShell 7.4+ module and script that prepare a Microsoft 365 tenant for applications and
+connectors from a versioned, desired-state JSON configuration. It covers:
+- Entra application registrations and their consent;
+- Microsoft 365 group sites, communication sites and team sites;
+- document libraries, columns and folders;
+- Selected-scope (resource-specific) grants on sites, libraries, folders and OneDrive folders.
+
+Everything is planned read-only first. Changes run only against an approved plan digest, and they are journaled so
+they can be rolled back.
+
+The toolkit is general purpose: it carries no tenant, application or connector specifics. The LiZ connector is one
+consumer; its installer integrates through [docs/integration-contract.md](docs/integration-contract.md).
+
+## Safety model
+
+- **Read-only by default.** Discovery, validation, planning, drift detection and export never write. A module-wide
+  write gate refuses any non-GET Graph request outside an authorized apply.
+- **Approval is bound to a digest.** Apply re-plans and refuses if the plan's digest differs from the approved one.
+- **Each tier needs its own switch.** `-AllowAdminConsent`, `-AllowPermissionGrant` and `-AllowBeta` gate their
+  tiers. Destructive actions exist only in rollback plans, which need `-AllowDestructive`.
+- **Fail closed.** A wrong tenant, a missing permission, or a permission set that cannot be read (`NOT CHECKED`)
+  stops the run before any write.
+- **Brownfield changes are additive.** Nothing undeclared is removed or lowered; differences are reported as drift.
+  Applications are adopted by `appId` or management tag, never by display name.
+- **No secrets.** Discovery output, plans and journals carry credential metadata only: no tokens, no credential
+  values, no service response text.
+
+## Quick start
+
+```powershell
+./scripts/Invoke-M365Setup.ps1 -Mode Validate -ConfigurationPath ./examples/greenfield.example.json
+./scripts/Invoke-M365Setup.ps1 -Mode Plan -ConfigurationPath ./config/<tenant>.json -Connect -OutputPath ./evidence/plan.json
+```
+
+See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDrive and rollback procedures.
+
+## Capability status (0.1.0)
+
+| Capability | Status |
+|---|---|
+| Tenant discovery and binding | Implemented |
+| Application create, adopt and additive update (redirect URIs, required permissions, tag) | Implemented |
+| Admin consent: application (app role assignments) and delegated (AllPrincipals grants) | Implemented |
+| Selected grants on sites, libraries, folders and OneDrive folders (create, raise, drift) | Implemented |
+| Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
+| Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |
+| Configuration export (brownfield), drift detection, journal-based rollback | Implemented |
+| Credential expiry reporting | Implemented (metadata only) |
+| Certificate and secret rotation | Not implemented: rotate outside the toolkit (runbook E) |
+| Site navigation, content types, SharePoint group/user permissions, group membership | Not implemented |
+| OneDrive provisioning | Not possible through Graph: reported as Blocked with the resolution |
+
+## Development
+
+```powershell
+pwsh -NoProfile -File tests/Invoke-CiPesterValidation.ps1 -PesterVersion 6.2.0   # also 5.7.1
+pwsh -NoProfile -File tests/Invoke-CiAnalyzerGate.ps1                              # PSScriptAnalyzer 1.25.0
+```
+
+The tests run offline against a fake Graph router: a request with no route fails the test. Shims stop the real
+Graph commands from running. Fitness tests enforce the structural rules: one transport, no sign-in in the module,
+no tenant-specific GUIDs, no credential material, and the defect classes recorded in `docs/gate-report.md`.
+
+Provenance of the code adapted from `m365-collaboration-automation` is recorded in [PROVENANCE.md](PROVENANCE.md).

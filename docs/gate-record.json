@@ -1,0 +1,53 @@
+{
+  "schema": "ojuidc.gate-record/1",
+  "gate": "m365-provisioning-toolkit/foundation",
+  "toolVersion": "0.1.0",
+  "date": "2026-12-08",
+  "records": [
+    { "record_type": "envelope", "state_before": "No general-purpose provisioning toolkit; source repo m365-collaboration-automation@1b1bca4 offers PnP workspace provisioning only.", "state_after": "Local candidate on branch feature/foundation: module (14 public functions), script (8 modes), 2 schemas, docs, 89 offline tests.", "material_state_delta": "Working, tested toolkit and integration contract created; no tenant changed.", "decision": "Accept as local candidate; TESTED offline, not VERIFIED against a tenant.", "next_authorized_boundary": "Owner review; then, if authorized, read-only Discover/Plan in a named test tenant.", "stop_reason": "Acceptance criteria for offline foundation met; further progress needs owner authorization (tenant, push, license)." },
+
+    { "record_type": "source", "id": "itechdc/m365-collaboration-automation", "revision": "1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341", "access": "read-only", "modified": false, "license": "NOT_FOUND_IN_DECLARED_SCOPE (repository root at revision)" },
+
+    { "record_type": "reuse", "destination": "src/M365.Provisioning/Private/Graph.ps1", "source": "src/M365.Collaboration/Private/Invoke-M365GraphRetry.ps1", "source_sha256": "0a8e9172c93f67d0386cd8e39e5010512fa152531e30de2fe3d81cf56cb805d3", "transformation": "adapted" },
+    { "record_type": "reuse", "destination": "src/M365.Provisioning/Private/Graph.ps1", "source": "src/M365.Collaboration/Private/Get-M365ErrorClassification.ps1", "source_sha256": "b206f572597a9cb4fa99f20a96dede61f8d1e542e6c8b85d2f3183d03248124c", "transformation": "adapted" },
+    { "record_type": "reuse", "destination": "src/M365.Provisioning/Public/Test-M365TenantBinding.ps1", "source": "src/M365.Collaboration/Private/Get-M365GraphTenantEvidence.ps1", "source_sha256": "37be6cd6e3a60f58201054856031d76d804d5e6fd0f12a13df8b9a0d91db504d", "transformation": "adapted" },
+    { "record_type": "reuse", "destination": "src/M365.Provisioning/Public/Test-M365TenantBinding.ps1", "source": "src/M365.Collaboration/Private/Test-M365TenantBinding.ps1", "source_sha256": "857b9db335949ace71e59d0ad7973195f688d73df8403250c4cddbaa6bddf6f7", "transformation": "adapted" },
+    { "record_type": "reuse", "destination": "src/M365.Provisioning/Private/Common.ps1#New-M365TkCheck", "source": "src/M365.Collaboration/Private/New-M365ValidationResult.ps1", "source_sha256": "85b6b1e03db690b4c5c080154a54c3be099aa7526f8b1da84145c5a9ad48ec0e", "transformation": "adapted" },
+    { "record_type": "reuse", "destination": "tests/Invoke-CiPesterValidation.ps1", "source": "tests/Invoke-CiPesterValidation.ps1", "source_sha256": "1601ea8f5d17ca1619243968b98ad964786e282a60303059ed17b2a63f0de403", "transformation": "adapted (module path)" },
+    { "record_type": "reuse", "destination": "tests/Invoke-CiAnalyzerGate.ps1", "source": "tests/Invoke-CiAnalyzerGate.ps1", "source_sha256": "be5c89ba745a0fe91ae4fefff3f869fcc5d8b88bc0ade3426ee6bca3911f852f", "transformation": "copied (provenance line, LF endings)" },
+    { "record_type": "reuse", "destination": ".github/workflows/pester.yml", "source": ".github/workflows/pester.yml", "source_sha256": "42d902f1acf12b6cca312f0cd3b27434bde13e1679edbe51c04044633ffab0bc", "transformation": "copied (provenance line)" },
+    { "record_type": "reuse", "destination": ".gitignore", "source": ".gitignore", "source_sha256": "19de7a2e8d4aae6a538433e14d84b8adb2a9cb004d73eaeb0d079dcfea5ba99d", "transformation": "adapted" },
+
+    { "record_type": "test", "suite": "Pester 5.7.1", "total": 89, "passed": 89, "failed": 0, "skipped": 0, "files": 8, "environment": "PowerShell 7.6.10, Windows", "state": "TESTED" },
+    { "record_type": "test", "suite": "Pester 6.2.0", "total": 89, "passed": 89, "failed": 0, "skipped": 0, "files": 8, "environment": "PowerShell 7.6.10, Windows", "state": "TESTED" },
+    { "record_type": "test", "suite": "PSScriptAnalyzer 1.25.0 gate", "files": 30, "errors": 0, "new": 0, "accepted_warnings": 75, "accepted_warnings_in_shipped_code": 0, "suppressions": 10, "suppressions_without_justification": 0, "result": "PASS", "state": "TESTED" },
+    { "record_type": "test", "suite": "workspace_guard.py", "result": "PASS", "issues": 0, "state": "TESTED" },
+    { "record_type": "test", "suite": "tenant integration", "result": "NOT_RUN", "reason": "No tenant access authorized", "state": "NOT_ESTABLISHED" },
+
+    { "record_type": "defect", "id": "D1", "summary": "Paged reads wrapped results; @() counted empty as one", "status": "fixed", "prevention": "fitness test + greenfield tests" },
+    { "record_type": "defect", "id": "D2", "summary": "Case-insensitive variable shadowing ($site overwrote $Site) in site planner", "status": "fixed", "prevention": "AST fitness test" },
+    { "record_type": "defect", "id": "D3", "summary": "ForEach-Object member form returns nothing under -WhatIf; preview misreported NoChanges", "status": "fixed", "prevention": "AST fitness test" },
+    { "record_type": "defect", "id": "D4", "summary": "Journal not written under -WhatIf", "status": "fixed", "prevention": "WhatIf test asserts journal" },
+    { "record_type": "defect", "id": "D5", "summary": "Export single grant serialized as object; ExportDefect", "status": "fixed", "prevention": "export round-trip test" },
+    { "record_type": "defect", "id": "D6", "summary": "Organization-specific schema $id", "status": "fixed", "prevention": null },
+
+    { "record_type": "risk", "id": "R1", "summary": "Graph shapes validated only against fake router", "state": "COMPOSED_PENDING_INTEGRATION_VALIDATION" },
+    { "record_type": "risk", "id": "R2", "summary": "List/driveItem Selected grants may 403 in some tenants", "state": "DISCOVERED" },
+    { "record_type": "risk", "id": "R3", "summary": "Site creation without group uses Graph beta", "state": "DISCOVERED" },
+    { "record_type": "risk", "id": "R4", "summary": "Group site provisioning may exceed bounded wait", "state": "DISCOVERED" },
+    { "record_type": "risk", "id": "R5", "summary": "Delegated consent role requirements not pre-checkable", "state": "DISCOVERED" },
+
+    { "record_type": "exclusion", "capability": "certificate and secret rotation", "disposition": "deferred" },
+    { "record_type": "exclusion", "capability": "SharePoint navigation", "disposition": "deferred" },
+    { "record_type": "exclusion", "capability": "content types", "disposition": "deferred" },
+    { "record_type": "exclusion", "capability": "SharePoint group/user permissions", "disposition": "deferred" },
+    { "record_type": "exclusion", "capability": "Microsoft 365 group membership", "disposition": "deferred" },
+    { "record_type": "exclusion", "capability": "OneDrive provisioning", "disposition": "not possible through Graph; reported as Blocked" },
+
+    { "record_type": "blocker", "id": "B1", "summary": "No tenant validation", "missing_prerequisite": "Owner authorization naming a test tenant and session", "smallest_resolving_action": "Read-only Discover/Plan in that tenant" },
+    { "record_type": "blocker", "id": "B2", "summary": "No license on source or toolkit", "missing_prerequisite": "Owner licensing decision", "smallest_resolving_action": "Owner selects a license or confirms internal-only" },
+    { "record_type": "blocker", "id": "B3", "summary": "Not pushed", "missing_prerequisite": "Explicit approval and remote choice", "smallest_resolving_action": "Owner approves push target" },
+
+    { "record_type": "learning", "id": "L1", "rule": "Test empty, single-item and -WhatIf cases of collection-returning or ShouldProcess-reachable PowerShell code; pipeline helpers change meaning under unrolling and preference variables.", "enforced_by": "tests/Unit/Fitness.Tests.ps1" }
+  ]
+}

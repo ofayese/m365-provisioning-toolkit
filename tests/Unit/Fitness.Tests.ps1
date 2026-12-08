@@ -1,0 +1,111 @@
+# Architecture fitness functions: executable checks for the toolkit's structural rules.
+BeforeDiscovery {
+    $script:root = (Resolve-Path "$PSScriptRoot/../..").Path
+    $script:moduleRoot = Join-Path $script:root 'src/M365.Provisioning'
+    $script:shipped = @(Get-ChildItem -LiteralPath (Join-Path $script:root 'src'), (Join-Path $script:root 'scripts') -Recurse -File -Include '*.ps1', '*.psm1')
+}
+
+BeforeAll {
+    $script:root = (Resolve-Path "$PSScriptRoot/../..").Path
+    $script:moduleRoot = Join-Path $script:root 'src/M365.Provisioning'
+    $script:shipped = @(Get-ChildItem -LiteralPath (Join-Path $script:root 'src'), (Join-Path $script:root 'scripts') -Recurse -File -Include '*.ps1', '*.psm1')
+    function script:Get-Ast { param($Path) [Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null) }
+    function script:Get-CommandUse {
+        param([string[]]$Name)
+        foreach ($file in $script:shipped) {
+            foreach ($command in (Get-Ast $file.FullName).FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true)) {
+                if ($command.GetCommandName() -in $Name) { [pscustomobject]@{ File = $file.Name; Line = $command.Extent.StartLineNumber; Command = $command.GetCommandName(); Ast = $command } }
+            }
+        }
+    }
+}
+
+Describe 'Fitness: one controlled path to Microsoft 365' {
+    It 'calls Invoke-MgGraphRequest only from the transport (Graph.ps1)' {
+        @(Get-CommandUse -Name 'Invoke-MgGraphRequest' | Where-Object File -ne 'Graph.ps1') | Should -BeNullOrEmpty
+    }
+
+    It 'never connects from the module; only the setup script may, and only behind -Connect' {
+        $uses = @(Get-CommandUse -Name 'Connect-MgGraph')
+        @($uses | Where-Object File -ne 'Invoke-M365Setup.ps1') | Should -BeNullOrEmpty
+        @($uses).Count | Should -BeLessOrEqual 1
+    }
+
+    It 'contains no tenant- or application-specific GUIDs' {
+        $allowed = @('00000003-0000-0000-c000-000000000000', '00000003-0000-0ff1-ce00-000000000000', (Import-PowerShellDataFile (Join-Path $script:moduleRoot 'M365.Provisioning.psd1')).GUID)
+        $found = foreach ($file in @($script:shipped) + @(Get-ChildItem -LiteralPath $script:moduleRoot -Recurse -File -Include '*.psd1', '*.json')) {
+            [regex]::Matches((Get-Content -LiteralPath $file.FullName -Raw), '(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b') |
+                Where-Object { $_.Value.ToLowerInvariant() -notin $allowed } | ForEach-Object { "$($file.Name): $($_.Value)" }
+        }
+        @($found) | Should -BeNullOrEmpty
+    }
+
+    It 'commits no credential material' {
+        $suspect = @(Get-ChildItem -LiteralPath $script:root -Recurse -File -Force -Include '*.pfx', '*.p12', '*.pem', '*.key', '*.cer', '*.snk', '.env', '*secret*' |
+                Where-Object { $_.FullName -notmatch '[\\/](\.git|TestResults)[\\/]' })
+        $suspect | Should -BeNullOrEmpty
+        $text = @(Get-ChildItem -LiteralPath $script:root -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1', '*.json', '*.md', '*.yml' |
+                Where-Object { $_.FullName -notmatch '[\\/](\.git|TestResults)[\\/]' } |
+                Select-String -Pattern 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}', '-----BEGIN [A-Z ]*PRIVATE KEY-----', '(?i)client_?secret\s*[=:]\s*["''][^"'']{8,}')
+        $text | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Fitness: public surface' {
+    It 'exports exactly the functions the manifest declares, one per public file' {
+        $manifest = Import-PowerShellDataFile (Join-Path $script:moduleRoot 'M365.Provisioning.psd1')
+        $module = Import-Module (Join-Path $script:moduleRoot 'M365.Provisioning.psd1') -Force -PassThru
+        @($module.ExportedFunctions.Keys | Sort-Object) | Should -Be @($manifest.FunctionsToExport | Sort-Object)
+        $defined = foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:moduleRoot 'Public') -Filter '*.ps1') {
+            (Get-Ast $file.FullName).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Parent.Parent -is [Management.Automation.Language.ScriptBlockAst] }, $false).Name
+        }
+        @($manifest.FunctionsToExport | Where-Object { $_ -notin $defined }) | Should -BeNullOrEmpty
+    }
+
+    It 'documents every exported function with a synopsis' {
+        Import-Module (Join-Path $script:moduleRoot 'M365.Provisioning.psd1') -Force
+        $missing = @((Get-Module M365.Provisioning).ExportedFunctions.Keys | Where-Object { -not "$((Get-Help $_).Synopsis)".Trim() -or "$((Get-Help $_).Synopsis)" -match '^\s*\S+ \[' })
+        $missing | Should -BeNullOrEmpty
+    }
+
+    It 'marks every tenant-changing public function as ShouldProcess with high impact' {
+        foreach ($name in 'Invoke-M365ProvisioningPlan', 'Invoke-M365ProvisioningRollback') {
+            $info = Get-Command $name
+            $info.Parameters.ContainsKey('WhatIf') | Should -BeTrue
+            $info.ScriptBlock.Attributes.Where({ $_ -is [System.Management.Automation.CmdletBindingAttribute] })[0].ConfirmImpact | Should -Be 'High'
+        }
+    }
+}
+
+Describe 'Fitness: defect classes found while building this toolkit' {
+    It 'never uses member-name ForEach-Object, which honors -WhatIf and silently returns nothing' {
+        $hits = @(Get-CommandUse -Name 'ForEach-Object', '%', 'foreach' | Where-Object {
+                $elements = $_.Ast.CommandElements
+                $elements.Count -ge 2 -and $elements[1] -is [Management.Automation.Language.StringConstantExpressionAst]
+            } | ForEach-Object { "$($_.File):$($_.Line)" })
+        $hits | Should -BeNullOrEmpty
+    }
+
+    It 'never assigns a parameter under different letter case (PowerShell variables are case-insensitive)' {
+        $hits = foreach ($file in $script:shipped) {
+            foreach ($fn in (Get-Ast $file.FullName).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+                $params = @($fn.Body.ParamBlock.Parameters.Name.VariablePath.UserPath)
+                if (-not $params) { continue }
+                $targets = $fn.Body.FindAll({
+                        ($args[0] -is [Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left -is [Management.Automation.Language.VariableExpressionAst]) -or
+                        $args[0] -is [Management.Automation.Language.ForEachStatementAst] }, $false)
+                foreach ($t in $targets) {
+                    $name = if ($t -is [Management.Automation.Language.ForEachStatementAst]) { $t.Variable.VariablePath.UserPath } else { $t.Left.VariablePath.UserPath }
+                    $param = $params | Where-Object { $_ -ieq $name }
+                    if ($param -and $param -cne $name) { "$($file.Name):$($t.Extent.StartLineNumber) `$$name shadows `$$param in $($fn.Name)" }
+                }
+            }
+        }
+        @($hits) | Should -BeNullOrEmpty
+    }
+
+    It 'never wraps paged results in a single-element array (comma operator on -All output)' {
+        $graph = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'Private/Graph.ps1') -Raw
+        $graph | Should -Not -Match '(?m)^\s*,\s*\$items'
+    }
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "../src/M365.Provisioning/schemas/m365-provisioning.config.v1.schema.json",
+  "schemaVersion": "1.0",
+  "description": "Greenfield example: a document-processing connector app with Selected-scope access to one library and one OneDrive folder. Synthetic identifiers only.",
+  "tenant": {
+    "tenantId": "11111111-1111-1111-1111-111111111111",
+    "verifiedDomain": "contoso.onmicrosoft.com"
+  },
+  "settings": { "credentialExpiryWarningDays": 30 },
+  "applications": [
+    {
+      "key": "document-connector",
+      "displayName": "Contoso Document Connector",
+      "adoption": "CreateIfMissing",
+      "signInAudience": "AzureADMyOrg",
+      "publicClientRedirectUris": ["http://localhost"],
+      "requiredResourceAccess": [
+        {
+          "resource": "MicrosoftGraph",
+          "delegated": ["User.Read"],
+          "application": ["Sites.Selected", "Files.SelectedOperations.Selected"]
+        }
+      ],
+      "adminConsent": { "application": true, "delegated": true }
+    }
+  ],
+  "sites": [
+    {
+      "key": "records",
+      "url": "https://contoso.sharepoint.com/sites/records",
+      "adoption": "CreateIfMissing",
+      "create": {
+        "kind": "GroupTeamSite",
+        "displayName": "Records",
+        "description": "Records management workspace",
+        "mailNickname": "records",
+        "visibility": "Private",
+        "ownerUserPrincipalNames": ["records.owner@contoso.onmicrosoft.com"]
+      },
+      "libraries": [
+        {
+          "name": "Contracts",
+          "description": "Signed contracts",
+          "columns": [
+            { "name": "ContractStatus", "type": "choice", "choices": ["Draft", "Active", "Expired"] },
+            { "name": "ExpiryDate", "type": "dateTime" }
+          ],
+          "folders": [
+            { "path": "Inbound" },
+            { "path": "Inbound/Unprocessed" },
+            { "path": "Processed" }
+          ],
+          "applicationGrants": [ { "applicationKey": "document-connector", "roles": ["read"] } ]
+        }
+      ]
+    }
+  ],
+  "oneDrive": [
+    {
+      "key": "analyst-drive",
+      "userPrincipalName": "analyst@contoso.onmicrosoft.com",
+      "createMissingFolders": true,
+      "folders": [
+        {
+          "path": "Connector/Shared",
+          "applicationGrants": [ { "applicationKey": "document-connector", "roles": ["read"] } ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,305 @@
+# SharePoint site, library, column, folder and OneDrive planning. Read-only.
+
+$script:M365TkRoleRank = @{ read = 1; write = 2; owner = 3; fullcontrol = 4 }
+
+function Split-M365TkSiteUrl {
+    param([Parameter(Mandatory)][string]$Url)
+    $uri = [uri]$Url
+    [pscustomobject]@{ Host = $uri.Host.ToLowerInvariant(); Path = $uri.AbsolutePath.TrimEnd('/'); GraphPath = "$($uri.Host.ToLowerInvariant()):$($uri.AbsolutePath.TrimEnd('/'))" }
+}
+
+function Get-M365TkSiteByUrl {
+    param([Parameter(Mandatory)][string]$Url)
+    $parts = Split-M365TkSiteUrl -Url $Url
+    Get-M365TkGraphResource -Uri "v1.0/sites/$($parts.GraphPath)?`$select=id,webUrl,displayName"
+}
+
+function Get-M365TkGraphEndpoint {
+    # Absolute Graph root for @odata.bind values, taken from the connected environment (national clouds included).
+    $endpoint = 'https://graph.microsoft.com'
+    if (Get-Command -Name Get-MgEnvironment -ErrorAction SilentlyContinue) {
+        $context = Get-MgContext
+        if ($context -and $context.Environment) {
+            $environment = Get-MgEnvironment -Name $context.Environment -ErrorAction SilentlyContinue
+            if ($environment -and $environment.GraphEndpoint) { $endpoint = "$($environment.GraphEndpoint)".TrimEnd('/') }
+        }
+    }
+    $endpoint
+}
+
+function Resolve-M365TkGrantIdentity {
+    # The application identity of a grant: a managed application (known now or created in this apply) or a fixed appId.
+    param([Parameter(Mandatory)][Collections.IDictionary]$Grant, [Parameter(Mandatory)][hashtable]$ApplicationIndex, [Parameter(Mandatory)][hashtable]$Known)
+    if ($Grant.applicationKey) {
+        $ref = "app|$($Grant.applicationKey)"
+        $appId = if ($Known.ContainsKey($ref)) { $Known[$ref].appId } else { "{{app|$($Grant.applicationKey)|appId}}" }
+        return [pscustomobject]@{ AppId = $appId; DisplayName = $ApplicationIndex[$Grant.applicationKey].displayName; Label = $Grant.applicationKey; IsPending = -not $Known.ContainsKey($ref) }
+    }
+    [pscustomobject]@{ AppId = "$($Grant.appId)".ToLowerInvariant(); DisplayName = $Grant.displayName; Label = $Grant.appId; IsPending = $false }
+}
+
+function Get-M365TkApplicationPermission {
+    # Existing application grants on a permissions collection, with roles (read individually when the list omits them).
+    param([Parameter(Mandatory)][string]$PermissionsUri)
+    foreach ($permission in @(Invoke-M365TkGraphRequest -Uri $PermissionsUri -All)) {
+        $identities = @($permission.grantedToIdentitiesV2) + @($permission.grantedToIdentities) + @($permission.grantedToV2) + @($permission.grantedTo) | Where-Object { $_ }
+        $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
+        if (-not $appIds) { continue }
+        $roles = @($permission.roles)
+        if (-not $roles) { $roles = @((Invoke-M365TkGraphRequest -Uri "$PermissionsUri/$($permission.id)").roles) }
+        foreach ($appId in $appIds) {
+            $name = @($identities | Where-Object { "$($_.application.id)" -ieq $appId } | ForEach-Object { "$($_.application.displayName)" } | Where-Object { $_ }) | Select-Object -First 1
+            [pscustomobject]@{ Id = "$($permission.id)"; AppId = $appId; DisplayName = $name; Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
+        }
+    }
+}
+
+function Add-M365TkGrantPlan {
+    # Plans Selected-scope grants on one target (site, library or folder).
+    param(
+        [Parameter(Mandatory)][string]$Label,
+        [Parameter(Mandatory)][string]$PermissionsUri,
+        [bool]$TargetExists,
+        $Grants,
+        [Parameter(Mandatory)][hashtable]$ApplicationIndex,
+        [Parameter(Mandatory)][hashtable]$Known,
+        [Parameter(Mandatory)]$Actions,
+        [Parameter(Mandatory)]$Findings
+    )
+    $grantList = @($Grants | Where-Object { $_ })
+    if (-not $grantList) { return }
+    $existing = if ($TargetExists) { @(Get-M365TkApplicationPermission -PermissionsUri $PermissionsUri) } else { @() }
+    foreach ($grant in $grantList) {
+        $identity = Resolve-M365TkGrantIdentity -Grant $grant -ApplicationIndex $ApplicationIndex -Known $Known
+        $roles = @($grant.roles | ForEach-Object { "$_".ToLowerInvariant() } | Sort-Object { $script:M365TkRoleRank[$_] })
+        $desiredRank = ($roles | ForEach-Object { $script:M365TkRoleRank[$_] } | Measure-Object -Maximum).Maximum
+        $current = if ($identity.IsPending) { $null } else { @($existing | Where-Object AppId -eq $identity.AppId) | Select-Object -First 1 }
+        if ($current) {
+            $currentRank = ($current.Roles | ForEach-Object { $script:M365TkRoleRank[$_] } | Measure-Object -Maximum).Maximum
+            if ($currentRank -ge $desiredRank) {
+                $kind = if ($currentRank -gt $desiredRank) { 'Drift' } else { 'NoChange' }
+                $message = if ($kind -eq 'Drift') { "$($identity.Label) holds $($current.Roles -join ',') on $Label, more than the desired $($roles -join ','); not reduced automatically." } else { "$($identity.Label) already holds $($current.Roles -join ',') on $Label." }
+                $Findings.Add((New-M365TkFinding -ResourceKey $Label -Kind $kind -Message $message))
+                continue
+            }
+            $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation UpdateApplicationGrant -Tier PermissionGrant -Description "Raise $($identity.Label) from $($current.Roles -join ',') to $($roles -join ',') on $Label." -Method PATCH -Uri "$PermissionsUri/$($current.Id)" -Body ([ordered]@{ roles = $roles }) -Previous @{ roles = $current.Roles } -Rollback @{ method = 'PATCH'; uri = "$PermissionsUri/$($current.Id)"; body = @{ roles = $current.Roles } }))
+            continue
+        }
+        $body = [ordered]@{ roles = $roles; grantedToIdentities = @([ordered]@{ application = [ordered]@{ id = $identity.AppId; displayName = $identity.DisplayName } }) }
+        $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation CreateApplicationGrant -Tier PermissionGrant -Description "Grant $($identity.Label) $($roles -join ',') on $Label (Selected scope)." -Method POST -Uri $PermissionsUri -Body $body -Rollback @{ method = 'DELETE'; uri = "$PermissionsUri/{result.id}" }))
+    }
+}
+
+function Add-M365TkFolderPlan {
+    <#
+    Plans a folder hierarchy in one drive. Every missing ancestor is created in depth order with
+    conflictBehavior=fail, so an existing folder is never replaced. Grants are planned per declared folder.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Label,
+        [Parameter(Mandatory)][string]$DriveRef,
+        [string]$DriveId,
+        $Folders,
+        [bool]$AllowCreate = $true,
+        [Parameter(Mandatory)][hashtable]$ApplicationIndex,
+        [Parameter(Mandatory)][hashtable]$Known,
+        [Parameter(Mandatory)]$Actions,
+        [Parameter(Mandatory)]$Findings
+    )
+    $folderList = @($Folders | Where-Object { $_ })
+    if (-not $folderList) { return }
+    $driveToken = if ($DriveId) { $DriveId } else { "{{drive|$DriveRef|id}}" }
+
+    $paths = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($folder in $folderList) {
+        $segments = @($folder.path.Trim('/') -split '/+' | Where-Object { $_ })
+        for ($i = 1; $i -le $segments.Count; $i++) { $null = $paths.Add(($segments[0..($i - 1)] -join '/')) }
+    }
+    $state = @{}
+    foreach ($path in @($paths | Sort-Object { ($_ -split '/').Count }, { $_ })) {
+        $itemRef = "item|$DriveRef/$path"
+        $parent = ($path -split '/' | Select-Object -SkipLast 1) -join '/'
+        $exists = $false
+        if ($DriveId -and -not ($parent -and $state[$parent] -eq 'Pending')) {
+            $item = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId/root:/$(ConvertTo-M365TkPathSegment $path)?`$select=id,name,folder"
+            if ($item -and -not $item.folder) {
+                $Findings.Add((New-M365TkFinding -ResourceKey "$Label/$path" -Kind Blocked -Message "'$path' exists but is a file, not a folder." -Resolution 'Rename or move the file, or change the folder path.'))
+                $state[$path] = 'Blocked'
+                continue
+            }
+            if ($item) { $exists = $true; $Known[$itemRef] = @{ id = "$($item.id)" } }
+        }
+        if ($exists) { $state[$path] = 'Exists'; continue }
+        if ($parent -and $state[$parent] -eq 'Blocked') { $state[$path] = 'Blocked'; continue }
+        if (-not $AllowCreate) {
+            $Findings.Add((New-M365TkFinding -ResourceKey "$Label/$path" -Kind Blocked -Message "Folder '$path' does not exist and folder creation is not enabled." -Resolution 'Create the folder, or set createMissingFolders to true.'))
+            $state[$path] = 'Blocked'
+            continue
+        }
+        $uri = if ($parent) { "v1.0/drives/$driveToken/root:/$(ConvertTo-M365TkPathSegment $parent):/children" } else { "v1.0/drives/$driveToken/root/children" }
+        $name = ($path -split '/')[-1]
+        $body = [ordered]@{ name = $name; folder = [ordered]@{}; '@microsoft.graph.conflictBehavior' = 'fail' }
+        $Actions.Add((New-M365TkAction -ResourceKey "$Label/$path" -Operation CreateFolder -Tier ResourceCreate -Description "Create folder '$path' in $Label." -Method POST -Uri $uri -Body $body -Produces $itemRef -Rollback @{ method = 'DELETE'; uri = "v1.0/drives/$driveToken/items/{result.id}"; precondition = 'EmptyFolder' }))
+        $state[$path] = 'Pending'
+    }
+    foreach ($folder in $folderList) {
+        $path = ($folder.path.Trim('/') -split '/+' | Where-Object { $_ }) -join '/'
+        if ($state[$path] -eq 'Blocked') { continue }
+        $itemRef = "item|$DriveRef/$path"
+        $itemToken = if ($Known.ContainsKey($itemRef)) { $Known[$itemRef].id } else { "{{$itemRef|id}}" }
+        Add-M365TkGrantPlan -Label "$Label/$path" -PermissionsUri "v1.0/drives/$driveToken/items/$itemToken/permissions" -TargetExists ($state[$path] -eq 'Exists') -Grants $folder.applicationGrants -ApplicationIndex $ApplicationIndex -Known $Known -Actions $Actions -Findings $Findings
+    }
+}
+
+function Get-M365TkColumnType {
+    param($Column)
+    foreach ($type in 'text', 'choice', 'dateTime', 'boolean', 'number') { if ($null -ne $Column.$type) { return $type } }
+    'other'
+}
+
+function New-M365TkSitePlan {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an in-memory plan from reads; changes no system state.')]
+    param([Parameter(Mandatory)][Collections.IDictionary]$Site, [Parameter(Mandatory)][hashtable]$ApplicationIndex, [Parameter(Mandatory)][hashtable]$Known)
+
+    $key = $Site.key
+    $label = "site:$key"
+    $siteRef = "site|$key"
+    $actions = [Collections.Generic.List[object]]::new()
+    $findings = [Collections.Generic.List[object]]::new()
+    $result = @{ Actions = $actions; Findings = $findings }
+
+    $liveSite = Get-M365TkSiteByUrl -Url $Site.url
+    if (-not $liveSite -and $Site.adoption -eq 'AdoptExisting') {
+        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "No site exists at $($Site.url)." -Resolution 'Correct the URL, or use adoption CreateIfMissing with a create block.'))
+        return $result
+    }
+    if (-not $liveSite) {
+        $create = $Site.create
+        if ($create.kind -eq 'GroupTeamSite') {
+            $groupFilter = New-M365TkFilter -Expression "mailNickname eq $(ConvertTo-M365TkODataString $create.mailNickname)"
+            $group = @(Invoke-M365TkGraphRequest -Uri "v1.0/groups?$groupFilter&`$select=id,displayName,groupTypes" -All) | Select-Object -First 1
+            if ($group) {
+                $root = Get-M365TkGraphResource -Uri "v1.0/groups/$($group.id)/sites/root?`$select=id,webUrl"
+                $message = if ($root) { "Group '$($create.mailNickname)' already exists with site $($root.webUrl), not $($Site.url)." } else { "Group '$($create.mailNickname)' already exists but its site is not provisioned yet." }
+                $resolution = if ($root) { 'Set url to the group site URL and adoption to AdoptExisting.' } else { 'Wait for SharePoint to provision the group site, then plan again.' }
+                $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message $message -Resolution $resolution))
+                return $result
+            }
+            $body = [ordered]@{
+                displayName     = $create.displayName
+                description     = $(if ($create.description) { $create.description } else { $create.displayName })
+                mailNickname    = $create.mailNickname
+                mailEnabled     = $true
+                securityEnabled = $false
+                groupTypes      = @('Unified')
+                visibility      = $(if ($create.visibility) { $create.visibility } else { 'Private' })
+            }
+            $owners = @($create.ownerUserPrincipalNames | Where-Object { $_ })
+            if ($owners) {
+                $endpoint = Get-M365TkGraphEndpoint
+                $ownerIds = foreach ($upn in $owners) {
+                    $user = Get-M365TkGraphResource -Uri "v1.0/users/$([uri]::EscapeDataString($upn))?`$select=id"
+                    if (-not $user) {
+                        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "Owner $upn was not found." -Resolution 'Correct ownerUserPrincipalNames.'))
+                        continue
+                    }
+                    "$endpoint/v1.0/users/$($user.id)"
+                }
+                if (@($findings | Where-Object kind -eq 'Blocked').Count) { return $result }
+                $body['owners@odata.bind'] = @($ownerIds | Sort-Object)
+            }
+            $actions.Add((New-M365TkAction -ResourceKey $label -Operation CreateGroupSite -Tier ResourceCreate -Description "Create Microsoft 365 group '$($create.mailNickname)' and its team site." -Method POST -Uri 'v1.0/groups' -Body $body -Produces $siteRef -Rollback @{ method = 'DELETE'; uri = 'v1.0/groups/{result.groupId}' }))
+        }
+        else {
+            $body = [ordered]@{
+                name                = $create.displayName
+                webUrl              = $Site.url
+                template            = $(if ($create.kind -eq 'CommunicationSite') { 'sitepagepublishing' } else { 'sts' })
+                shareByEmailEnabled = $false
+            }
+            if ($create.description) { $body.description = $create.description }
+            if ($create.locale) { $body.locale = $create.locale }
+            $owner = @($create.ownerUserPrincipalNames | Where-Object { $_ }) | Select-Object -First 1
+            if ($owner) { $body.ownerIdentityToResolve = [ordered]@{ email = $owner } }
+            $actions.Add((New-M365TkAction -ResourceKey $label -Operation CreateSite -Tier ResourceCreate -Beta -Description "Create $($create.kind) $($Site.url) (Microsoft Graph beta)." -Method POST -Uri 'beta/sites' -Body $body -Produces $siteRef -Rollback @{ manual = "Microsoft Graph cannot delete sites. Delete $($Site.url) in the SharePoint admin center if it must be rolled back." }))
+        }
+    }
+    else {
+        $Known[$siteRef] = @{ id = "$($liveSite.id)"; webUrl = "$($liveSite.webUrl)" }
+        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "Site $($liveSite.webUrl) exists."))
+    }
+
+    $siteId = if ($liveSite) { "$($liveSite.id)" } else { "{{$siteRef|id}}" }
+    Add-M365TkGrantPlan -Label $label -PermissionsUri "v1.0/sites/$siteId/permissions" -TargetExists ([bool]$liveSite) -Grants $Site.applicationGrants -ApplicationIndex $ApplicationIndex -Known $Known -Actions $actions -Findings $findings
+
+    $lists = if ($liveSite) { @(Invoke-M365TkGraphRequest -Uri "v1.0/sites/$siteId/lists?`$select=id,displayName,name,list" -All) } else { @() }
+    foreach ($library in @($Site.libraries | Where-Object { $_ })) {
+        $libLabel = "$label/library:$($library.name)"
+        $libRef = "$key/$($library.name)"
+        $match = @($lists | Where-Object { "$($_.displayName)" -ieq $library.name })
+        $existing = @($match | Where-Object { "$($_.list.template)" -eq 'documentLibrary' }) | Select-Object -First 1
+        if ($match -and -not $existing) {
+            $findings.Add((New-M365TkFinding -ResourceKey $libLabel -Kind Blocked -Message "A list named '$($library.name)' exists but is not a document library." -Resolution 'Rename the list or choose another library name.'))
+            continue
+        }
+        $driveId = $null
+        if ($existing) {
+            $Known["list|$libRef"] = @{ id = "$($existing.id)" }
+            $drive = Invoke-M365TkGraphRequest -Uri "v1.0/sites/$siteId/lists/$($existing.id)/drive?`$select=id"
+            $driveId = "$($drive.id)"
+            $Known["drive|$libRef"] = @{ id = $driveId }
+            $findings.Add((New-M365TkFinding -ResourceKey $libLabel -Kind NoChange -Message "Library '$($library.name)' exists."))
+        }
+        else {
+            $body = [ordered]@{ displayName = $library.name; list = [ordered]@{ template = 'documentLibrary' } }
+            if ($library.description) { $body.description = $library.description }
+            $actions.Add((New-M365TkAction -ResourceKey $libLabel -Operation CreateLibrary -Tier ResourceCreate -Description "Create document library '$($library.name)' in $($Site.url)." -Method POST -Uri "v1.0/sites/$siteId/lists" -Body $body -Produces "list|$libRef" -Rollback @{ method = 'DELETE'; uri = "v1.0/sites/$siteId/lists/{result.id}" }))
+        }
+        $listId = if ($existing) { "$($existing.id)" } else { "{{list|$libRef|id}}" }
+
+        $columns = if ($existing) { @(Invoke-M365TkGraphRequest -Uri "v1.0/sites/$siteId/lists/$listId/columns" -All) } else { @() }
+        foreach ($column in @($library.columns | Where-Object { $_ })) {
+            $colLabel = "$libLabel/column:$($column.name)"
+            $found = @($columns | Where-Object { "$($_.name)" -ieq $column.name }) | Select-Object -First 1
+            if ($found) {
+                $type = Get-M365TkColumnType -Column $found
+                if ($type -ne $column.type) {
+                    $findings.Add((New-M365TkFinding -ResourceKey $colLabel -Kind Drift -Message "Column '$($column.name)' is $type, desired $($column.type); column types are not changed automatically." -Resolution 'Use a new column name, or change the column deliberately.'))
+                }
+                elseif ($column.type -eq 'choice') {
+                    $missing = @($column.choices | Where-Object { $_ -notin @($found.choice.choices) })
+                    $kind = if ($missing) { 'Drift' } else { 'NoChange' }
+                    $message = if ($missing) { "Choice column '$($column.name)' lacks choice(s): $($missing -join ', ')." } else { "Column '$($column.name)' matches." }
+                    $findings.Add((New-M365TkFinding -ResourceKey $colLabel -Kind $kind -Message $message))
+                }
+                else { $findings.Add((New-M365TkFinding -ResourceKey $colLabel -Kind NoChange -Message "Column '$($column.name)' matches.")) }
+                continue
+            }
+            $facet = if ($column.type -eq 'choice') { [ordered]@{ choices = @($column.choices); displayAs = 'dropDownMenu' } } else { [ordered]@{} }
+            $body = [ordered]@{ name = $column.name; displayName = $(if ($column.displayName) { $column.displayName } else { $column.name }); $column.type = $facet }
+            $actions.Add((New-M365TkAction -ResourceKey $colLabel -Operation CreateColumn -Tier ResourceCreate -Description "Create $($column.type) column '$($column.name)' in library '$($library.name)'." -Method POST -Uri "v1.0/sites/$siteId/lists/$listId/columns" -Body $body -Rollback @{ method = 'DELETE'; uri = "v1.0/sites/$siteId/lists/$listId/columns/{result.id}" }))
+        }
+
+        Add-M365TkGrantPlan -Label $libLabel -PermissionsUri "v1.0/sites/$siteId/lists/$listId/permissions" -TargetExists ([bool]$existing) -Grants $library.applicationGrants -ApplicationIndex $ApplicationIndex -Known $Known -Actions $actions -Findings $findings
+        Add-M365TkFolderPlan -Label $libLabel -DriveRef $libRef -DriveId $driveId -Folders $library.folders -ApplicationIndex $ApplicationIndex -Known $Known -Actions $actions -Findings $findings
+    }
+    $result
+}
+
+function New-M365TkOneDrivePlan {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an in-memory plan from reads; changes no system state.')]
+    param([Parameter(Mandatory)][Collections.IDictionary]$OneDrive, [Parameter(Mandatory)][hashtable]$ApplicationIndex, [Parameter(Mandatory)][hashtable]$Known)
+    $label = "onedrive:$($OneDrive.key)"
+    $actions = [Collections.Generic.List[object]]::new()
+    $findings = [Collections.Generic.List[object]]::new()
+    $drive = Get-M365TkGraphResource -Uri "v1.0/users/$([uri]::EscapeDataString($OneDrive.userPrincipalName))/drive?`$select=id,driveType,webUrl"
+    if (-not $drive) {
+        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "No OneDrive is provisioned for $($OneDrive.userPrincipalName), or the user does not exist." -Resolution 'Have the user sign in to OneDrive once, or pre-provision it as a SharePoint administrator (Request-SPOPersonalSite); Microsoft Graph cannot provision it.'))
+        return @{ Actions = $actions; Findings = $findings }
+    }
+    $driveRef = "onedrive:$($OneDrive.key)"
+    $Known["drive|$driveRef"] = @{ id = "$($drive.id)" }
+    $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "OneDrive for $($OneDrive.userPrincipalName) exists."))
+    Add-M365TkFolderPlan -Label $label -DriveRef $driveRef -DriveId "$($drive.id)" -Folders $OneDrive.folders -AllowCreate ([bool]$OneDrive.createMissingFolders) -ApplicationIndex $ApplicationIndex -Known $Known -Actions $actions -Findings $findings
+    @{ Actions = $actions; Findings = $findings }
+}

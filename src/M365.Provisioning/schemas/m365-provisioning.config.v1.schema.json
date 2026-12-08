@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:m365-provisioning:schema:config:1.0",
+  "title": "M365.Provisioning desired-state configuration, schema version 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tenant"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": "1.0" },
+    "description": { "type": "string", "maxLength": 1000 },
+    "tenant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tenantId"],
+      "properties": {
+        "tenantId": { "$ref": "#/$defs/guid" },
+        "verifiedDomain": { "type": "string", "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$" }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credentialExpiryWarningDays": { "type": "integer", "minimum": 1, "maximum": 365 }
+      }
+    },
+    "applications": { "type": "array", "items": { "$ref": "#/$defs/application" } },
+    "sites": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+    "oneDrive": { "type": "array", "items": { "$ref": "#/$defs/oneDrive" } }
+  },
+  "$defs": {
+    "guid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^|{}\"*:<>?/\\\\]+$" },
+    "folderPath": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^|{}\"*:<>?\\\\]+$" },
+    "permissionName": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "adoption": { "enum": ["CreateIfMissing", "AdoptExisting"] },
+    "selectedRole": { "enum": ["read", "write", "owner", "fullcontrol"] },
+    "resourceAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource"],
+      "properties": {
+        "resource": {
+          "description": "MicrosoftGraph, SharePoint, or the application (client) ID of another resource API.",
+          "anyOf": [ { "enum": ["MicrosoftGraph", "SharePoint"] }, { "$ref": "#/$defs/guid" } ]
+        },
+        "delegated": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/permissionName" } },
+        "application": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/permissionName" } }
+      }
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "displayName", "adoption"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "adoption": { "$ref": "#/$defs/adoption" },
+        "appId": { "$ref": "#/$defs/guid" },
+        "signInAudience": { "enum": ["AzureADMyOrg", "AzureADMultipleOrgs"] },
+        "publicClientRedirectUris": { "type": "array", "uniqueItems": true, "items": { "type": "string", "format": "uri" } },
+        "webRedirectUris": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^https://" } },
+        "requiredResourceAccess": { "type": "array", "items": { "$ref": "#/$defs/resourceAccess" } },
+        "adminConsent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "application": { "type": "boolean" },
+            "delegated": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "applicationReference": {
+      "description": "The application that receives a Selected-scope grant: a managed applicationKey, or an existing appId with displayName.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applicationKey": { "$ref": "#/$defs/key" },
+        "appId": { "$ref": "#/$defs/guid" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/selectedRole" } }
+      },
+      "required": ["roles"],
+      "oneOf": [
+        { "required": ["applicationKey"], "not": { "required": ["appId"] } },
+        { "required": ["appId", "displayName"], "not": { "required": ["applicationKey"] } }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "type": { "enum": ["text", "choice", "dateTime", "boolean", "number"] },
+        "choices": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
+    "folder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/folderPath" },
+        "applicationGrants": { "type": "array", "items": { "$ref": "#/$defs/applicationReference" } }
+      }
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "type": "string", "maxLength": 500 },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/folder" } },
+        "applicationGrants": { "type": "array", "items": { "$ref": "#/$defs/applicationReference" } }
+      }
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "url", "adoption"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "url": { "type": "string", "pattern": "^https://[A-Za-z0-9.-]+\\.sharepoint\\.(com|us|cn|de)/(sites|teams)/[A-Za-z0-9_-]+$" },
+        "adoption": { "$ref": "#/$defs/adoption" },
+        "create": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "displayName"],
+          "properties": {
+            "kind": { "enum": ["GroupTeamSite", "CommunicationSite", "TeamSiteWithoutGroup"] },
+            "displayName": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "description": { "type": "string", "maxLength": 1000 },
+            "mailNickname": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+            "visibility": { "enum": ["Private", "Public"] },
+            "ownerUserPrincipalNames": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$" } },
+            "locale": { "type": "string", "pattern": "^[a-z]{2}-[A-Za-z]{2}$" }
+          }
+        },
+        "libraries": { "type": "array", "items": { "$ref": "#/$defs/library" } },
+        "applicationGrants": { "type": "array", "items": { "$ref": "#/$defs/applicationReference" } }
+      }
+    },
+    "oneDrive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "userPrincipalName"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "userPrincipalName": { "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$" },
+        "createMissingFolders": { "type": "boolean" },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/folder" } }
+      }
+    }
+  }
+}
