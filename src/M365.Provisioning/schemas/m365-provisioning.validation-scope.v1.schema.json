@@ -21,7 +21,9 @@
         "approvedUtc": { "type": "string", "format": "date-time" },
         "environment": { "enum": ["Test", "Development", "OperationalReadOnly"] },
         "reference": { "type": "string" }
-      }
+      },
+      "if": { "properties": { "environment": { "const": "OperationalReadOnly" } } },
+      "then": { "required": ["reference"], "properties": { "reference": { "minLength": 1 } } }
     },
     "applications": {
       "type": "array",

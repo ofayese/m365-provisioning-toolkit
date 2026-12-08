@@ -1,13 +1,17 @@
-# Stage report — B1 controlled tenant validation (preparation) and 0.2.0
+# Stage report — B1 controlled tenant validation (preparation), 0.2.0 and 0.3.0
 
-For the toolkit owner and the Akole integration owner. This is the one report for this stage. Raw evidence from a
-tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
+For the toolkit owner and the Akole integration owner. This is the one report for this stage, updated in place.
+Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
 
 ## 1. State before
 
 - 0.1.0 foundation at `93f1cbd` on `feature/foundation`: TESTED offline (89 tests), never run against a tenant.
 - No approved test tenant identified. No requested-versus-granted permission report, no library-folder discovery,
   no proof mechanism that a read-only run sent no writes, no local package for consumers.
+- Before 0.3.0: 0.2.0 committed locally at `ef66000`; package `M365.Provisioning-0.2.0.zip`, SHA-256
+  `21f22de38318c4866ae5eab9981abeb4637aee10d4c1e95ba23512ba8ebb18c8`. The owner accepted it for isolated integration
+  testing only, not for operational mutations. Akole supplied sanitized live evidence of a manual OneDrive folder
+  grant (§7.1). The owner chose tenant option B (§4).
 
 ## 2. Objective and scope
 
@@ -33,22 +37,36 @@ environment was not read or touched.
 | 7 | `scripts/Build-M365ProvisioningPackage.ps1` | Reproducible local zip with a SHA-256 manifest, so Akole can integrate without a feed or a push |
 | 8 | Contract 1.1, changelog, provenance and licensing assessment, runbook F | §7 of the directive; B2 inputs |
 
-## 4. Proposed tenant and administrative identity — OPEN, owner decision required
+**0.3.0 (this update, local; supersedes 0.2.0 as the integration candidate once committed and packaged):**
 
-`CONTROLLING_VALUE = NOT_ESTABLISHED`. The agent found no evidence that identifies a test tenant, and did not assume
-the operational Olutech Systems tenant is one. The agent did not sign in anywhere to find out.
+| # | Change | Why it matters |
+|---|---|---|
+| 9 | **Post-grant verification.** After creating or raising a grant, the executor reads the permission back and compares the application and highest role. The result is recorded as `verification` in the journal. A mismatch, or a grant that cannot be found, fails the entry (`GrantVerificationFailed`), and the entry keeps its rollback | An accepted create does not by itself prove the intended grant exists. The live response carried the application in both `grantedToV2` and `grantedTo`, so the read-back accepts either |
+| 10 | **Revocation verification.** After a rollback deletes a grant, it must read 404, otherwise `RevocationNotVerified` | Rollback is part of the feature; a delete that leaves access in place is now visible |
+| 11 | **Pre-grant checks** (plan Warnings, no tenant read): the grantee declares no Selected permission covering the target level; consent of an unmanaged appId cannot be confirmed; list and folder grants break inheritance | The live pre-grant runtime probe (403 until the grant) shows a grant needs consent *and* assignment. The inheritance effect is now stated before approval |
+| 12 | **Target-specific request schemas** documented per target (contract §6). A golden test pins the driveItem body to the live-accepted shape | The toolkit's body is now checked against evidence, not only against documentation |
+| 13 | **Caller-dependent visibility.** Folder discovery returns a sanitized `permissionSummary` (counts only), marked `CallerDependent` | The live finding that an app-only listing omitted a sharing link the administrator saw (§7.1) |
+| 14 | Contract §11 separates toolkit grant validation from synchronization validation and employee authorization validation | Keeps the toolkit from claiming what only the connector and an access review can prove |
+| 15 | Option B scope file `config/b1-scope.json` (local, fails closed) and **one** authentication and validation procedure (runbook F). The validation-scope schema now requires an approval `reference` for `OperationalReadOnly` | Ready for the owner's sign-in |
 
-| Option | Tenant | Fit | Risk |
+## 4. Tenant and administrative identity — DECIDED: Option B (owner, 2026-12-08)
+
+**Owner decision (recorded, active):** restricted read-only validation against the identified operational tenant
+and explicitly approved resources. No new consent and no tenant mutation is authorized. This is not a disposable
+test environment; nothing in §6 may run there.
+
+| Option | Tenant | Fit | Status |
 |---|---|---|---|
-| **A (recommended)** | A dedicated test tenant: a Microsoft 365 Developer Program sandbox if the account is eligible, otherwise a separate trial or low-cost tenant owned by the organization | Read-only B1 and all of §7 (mutations) | None to operations. Needs a test user with a provisioned OneDrive |
-| B | The operational Olutech Systems tenant, **read-only only**, limited to an explicit allowlist (applications, sites, folders) | B1 discovery only; never §7 | Reads real data; the sign-in needs admin-consented read scopes (§6). All of §7 must still happen in A |
+| A | A dedicated test tenant | Read-only B1 and all of §6 (mutations) | Not chosen for B1. Still the only allowed home for §6; no tenant identified (`NOT_ESTABLISHED`) |
+| **B** | The operational tenant, **read-only**, limited to the approved resources in `config/b1-scope.json` | B1 discovery only; never §6 | **Chosen** |
 
-**What the owner provides** (written into `config/b1-scope.json`, which Git ignores):
-1. Tenant ID and one verified domain, and the environment class (`Test` or `OperationalReadOnly`).
-2. The administrative account that will sign in. Least privilege for B1: **Global Reader** covers the Entra reads.
+**What the owner still provides** (in `config/b1-scope.json`, prepared with placeholders that fail validation):
+
+1. Tenant ID and one verified domain. `environment` is already `OperationalReadOnly` and `reference` names this decision.
+2. The approved applications, sites, library folders and OneDrive folders. Nothing else is read.
+3. The administrative account that will sign in. Least privilege for B1: **Global Reader** covers the Entra reads.
    SharePoint and OneDrive reads are limited to what that account can itself access. To see application grants on
    a site, the account also needs access to that site (site collection administrator or SharePoint Administrator).
-3. The approved application IDs, site URLs, library folders and OneDrive folders.
 
 ## 5. Read-only validation plan
 
@@ -68,41 +86,17 @@ that client does not already hold a scope in the tenant, sign-in shows a consent
 grant (with "on behalf of your organization", tenant-wide admin consent), and that is a tenant change. **New
 consent is not authorized: cancel any prompt** and report which scope it asked for. Check first (step 0).
 
-### 5.2 Exact commands
+### 5.2 Procedure and scope file
 
-Step 0. Owner, in the browser, read-only: Entra admin center → Enterprise applications → *Microsoft Graph Command
-Line Tools* → Permissions. Note which of the scopes in §5.1 are already granted (admin consent or your own user
-consent). If the application is absent, the first sign-in will register it in the tenant; treat that as a tenant
-change and decide before step 2.
+The one authentication and validation procedure is `docs/runbooks.md` section F (F0 local checks, F1 consent check
+in the browser, F2 completing the scope, F3 owner sign-in with MFA, F4 run, F5 checks, F6 sign-out, F7 hand-back).
+It is not repeated here.
 
-Step 1. Prepare the scope (local only):
-```powershell
-Set-Location D:\src\Projects\m365-provisioning-toolkit
-Copy-Item .\examples\validation-scope.example.json .\config\b1-scope.json
-# Edit config\b1-scope.json: tenantId, verifiedDomain, approval{approvedBy, approvedUtc, environment}, and the
-# approved applications, sites (with "<library>/<path>" folders) and oneDrive entries. List nothing else.
-```
-
-Step 2. Owner signs in (interactive, MFA by the owner). The token stays in this process only:
-```powershell
-pwsh -NoProfile
-Import-Module Microsoft.Graph.Authentication -RequiredVersion 2.41.2
-Connect-MgGraph -TenantId <tenant-id> -ContextScope Process -NoWelcome `
-    -Scopes User.Read, Application.Read.All, Directory.Read.All, Sites.Read.All, Files.Read.All
-```
-Only if step 0 showed that `Sites.FullControl.All` is **already** consented for this client: add it to `-Scopes`.
-
-Step 3. Read-only validation run, in the same session:
-```powershell
-.\scripts\Invoke-M365ReadOnlyValidation.ps1 -ScopePath .\config\b1-scope.json -OutputDirectory .\evidence\b1-<yyyymmdd>
-$LASTEXITCODE
-```
-Optional cross-check through the stable installer interface (the same session, read-only):
-```powershell
-.\scripts\Invoke-M365Setup.ps1 -Mode Discover -TenantId <tenant-id> -OutputPath .\evidence\b1-<yyyymmdd>\discover.json
-```
-
-Step 4. `Disconnect-MgGraph`, then close the PowerShell window.
+`config/b1-scope.json` is prepared for Option B. Git ignores it. Every value the agent cannot know (tenant ID, domain,
+approver, time, resources) is a `REPLACE` placeholder that fails the schema, so a run before the owner completes it
+exits 2 and contacts nothing. That was TESTED: placeholder scope → `InvalidScope`, exit 2, 0 requests, no files
+written. The `config/` directory was created inside the project, at the location the project's `.gitignore` and
+runbooks already designate; no new workspace root was created.
 
 ### 5.3 What can create or modify anything
 
@@ -134,14 +128,14 @@ The plan in `plan.json` lists what an apply *would* do. For an adopted applicati
 
 ### 5.5 Results
 
-**NOT RUN. Status BLOCKED**, waiting on two owner prerequisites: (1) the tenant and scope decision in §4, and (2)
-the owner's interactive sign-in (§5.2 step 2). Smallest resolving action: fill in `config/b1-scope.json`, run steps
-0–3, and return `evidence/b1-<date>/validation.json`. Every result in this report is therefore TESTED offline and
-nothing is VERIFIED against a tenant.
+**NOT RUN. Status BLOCKED** on the owner only. The tenant decision is made (§4, option B). Still missing: (1) the
+approved values in `config/b1-scope.json` (runbook F2) and (2) the owner's interactive sign-in with MFA (F3).
+Smallest resolving action: runbook F, then tell the agent the evidence folder name (F7). Every toolkit result in
+this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
 
 ## 6. Isolated mutation test plan (prepared, not approved, not run)
 
-Preconditions: tenant option A only; B1 passed there; an operator with Cloud Application Administrator (or
+Preconditions: tenant option A only (the operational tenant chosen for B1 is excluded from every step here); B1 passed there; an operator with Cloud Application Administrator (or
 Privileged Role Administrator for the consent cases) and SharePoint Administrator; one test user with a provisioned
 OneDrive. Every resource name starts with `zz-m365prov-test-<yyyymmdd>-`, so every test resource is identifiable and
 nothing operational can match. Each step is its own plan → digest → approval → apply → `Drift` (exit 0) → rerun
@@ -159,9 +153,9 @@ nothing operational can match. Each step is its own plan → digest → approval
 | T8 | Library creation and modification | Library with description, then add a column in a second plan | `CreateLibrary`, then `CreateColumn` | `-Apply` |
 | T9 | Nested folders | `Inbound/Unprocessed/2026` | three `CreateFolder` actions in depth order, `conflictBehavior=fail` | `-Apply` |
 | T10 | Metadata and columns | text, choice, dateTime, boolean, number columns | `CreateColumn` ×5; a later type change is reported as Drift and never applied | `-Apply` |
-| T11 | Selected-resource grants | site `read`; library `write`; library folder `read`; OneDrive folder `read`, all for T1 | `CreateApplicationGrant` ×4 (PermissionGrant); checks the 0.2.0 body shapes against a real tenant | `-AllowPermissionGrant` |
+| T11 | Selected-resource grants | site `read`; library `write`; library folder `read`; OneDrive folder `read`, all for T1 | `CreateApplicationGrant` ×4 (PermissionGrant) with journal `verification = Verified` for each; checks the body shapes and the read-back against a real tenant; plan shows the inheritance Warnings | `-AllowPermissionGrant` |
 | T12 | Idempotent reruns | rerun every plan after its apply | `NoChanges`, and apply with that digest sends no write | — |
-| T13 | Permission revocation | rollback of T11, then T5 | `DELETE` permissions; `DELETE` app role assignments and grants (Destructive) | rollback `-AllowDestructive` |
+| T13 | Permission revocation | rollback of T11, then T5 | `DELETE` permissions with journal `RevocationReadBack = Verified`; `DELETE` app role assignments and grants (Destructive) | rollback `-AllowDestructive` |
 | T14 | Journaled rollback of everything | rollback T10 → T1 in reverse order | deletes per journal; `manual[]` steps; folders that have gained content are `Blocked` | `-AllowDestructive` |
 
 Extra negative cases in the same tenant: stale digest (change the configuration after planning → exit 6
@@ -170,12 +164,42 @@ conditions: any unexpected action in a plan, any write outside the listed URIs, 
 expected negative case. Evidence per step: plan, approval record, journal, drift output, request audit. This plan
 needs its own explicit approval before T1.
 
-## 7. OneDrive Selected-resource compatibility (reference for Akole; nothing executed)
+## 7. OneDrive Selected-resource compatibility (the toolkit executed nothing)
+
+### 7.1 Live evidence supplied by Akole (sanitized)
+
+Source: the owner's directive relaying Akole's sanitized evidence of the operational LiZ folder grant, which Akole
+performed manually with its own request. Recorded as supplied; no URL, share ID, tenant, application, user or resource
+identifier is reproduced here. The agent has not seen the raw evidence, so these items are `REVIEWED` claims from
+the integration owner, not toolkit results.
+
+| Item | Supplied result |
+|---|---|
+| Request | Graph v1.0 `POST /drives/{redacted}/items/{redacted}/permissions` with body `{"roles":["read"],"grantedToV2":{"application":{"id":"<redacted>"}}}`. Accepted |
+| Creation response | Contained `id`, `roles: ["read"]`, `grantedToV2.application.id` and `grantedTo.application.id`. **The HTTP status of the creation response was not recorded** |
+| Runtime before the grant | App-only (client credentials); token roles `Files.SelectedOperations.Selected` only; no tenant-wide roles; probe 403 |
+| Runtime after the grant | Probe 200 |
+| Runtime capability on the granted folder | metadata 200; children 200; nested item 200; download 302 then 200; folder delta 200 with a deltaLink; folder permission listing 200; file permission listing 200 |
+| Containment | Unapproved sibling 404; write probes 403; delete probe 412 (**inconclusive**: a precondition failure is not proof that deletes are refused) |
+| Critical limitation | The app-only permission listing omitted a sharing permission that an administrator's delegated listing showed. Permission visibility depends on the caller; the endpoint is not a complete effective-access inventory. The anonymous link has since been removed; a fresh administrator-versus-runtime comparison is still required |
+
+**What this proves and what it does not.** It shows that Graph accepted the documented driveItem request format
+(`grantedToV2` with an application `id` and `roles`) in the operational tenant, and that in the probes run the runtime identity could read
+the folder and its contents, could not reach the probed sibling, and was refused writes. It validates the **manual request format, not the toolkit's implementation**. The
+toolkit sends the same body (`TESTED` offline: a golden test pins it to this exact shape) but has not sent it to a
+tenant, so the toolkit's grant path stays `NOT VERIFIED`. The 412 delete result and the caller-dependent listing are
+open items for Akole's synchronization validation, not for the toolkit (contract §11).
+
+How 0.3.0 uses it: the read-back accepts the application in either `grantedToV2` or `grantedTo`; the pre-grant
+plan check reflects that consent and assignment are both required (the 403 → 200 transition); folder discovery
+reports a sanitized, caller-dependent `permissionSummary` that can be compared with the runtime view.
+
+### 7.2 Documented workflow (Microsoft Learn)
 
 Status of LiZ, as stated by the owner: `Files.SelectedOperations.Selected` has admin consent; the folder is
 identified; no grant exists. **Akole owns that grant; this toolkit did not execute it.**
 
-Verified from Microsoft Learn (REVIEWED, 2026-12-08; not yet TESTED against a tenant):
+Reviewed from Microsoft Learn (REVIEWED, 2026-12-08). The body row is now also live-demonstrated for a manual request (§7.1):
 
 | Question | Answer | Source |
 |---|---|---|
@@ -201,8 +225,8 @@ General-purpose configuration for any future application (nothing LiZ-specific i
 ```
 Plan it, review the single `CreateApplicationGrant` action (tier `PermissionGrant`, body as above), and apply with
 `-Apply -AllowPermissionGrant -PlanDigest <digest>`. Rollback is the journaled `DELETE` of that one permission.
-**Recommendation to Akole:** if the LiZ integration sends its own grant request, check that it uses `grantedToV2`
-on the driveItem endpoint. The toolkit's 0.1.0 shape (`grantedToIdentities`) was wrong for this target.
+**Akole's request already uses `grantedToV2` on the driveItem endpoint (§7.1).** The toolkit's 0.1.0 shape
+(`grantedToIdentities`) was wrong for this target and was fixed in 0.2.0.
 
 ## 8. Provenance and licensing (B2)
 
@@ -239,31 +263,46 @@ configuration.
 
 | Check | Result | Evidence state |
 |---|---|---|
-| Pester 5.7.1, full suite | 109/109 passed (89 before; 20 new or changed) | TESTED |
-| Pester 6.2.0, full suite | 109/109 passed | TESTED |
-| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 85 accepted. The baseline gains 8 test-file `PSAvoidGlobalVars` entries (reviewable diff); no shipped-code finding was baselined | TESTED |
+| Pester 5.7.1, full suite | 121/121 passed (0.2.0: 109; 12 new in 0.3.0) | TESTED |
+| Pester 6.2.0, full suite | 121/121 passed | TESTED |
+| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 94 accepted. 0.3.0 adds 10 test-only entries (9 in the fake Graph harness, 1 in a test); no shipped-code finding was baselined | TESTED |
 | Public exports versus manifest | 16/16 | TESTED |
-| Documented OneDrive configuration fragment (§7) | Passes `Test-M365ProvisioningConfiguration` | TESTED |
-| Mutation check of the zero-write proof | An injected write in the runner makes its success test fail | TESTED |
+| Golden driveItem body versus the live-accepted shape (§7.1) | Keys and values match exactly | TESTED |
+| Read-back failure paths | Wrong roles, wrong application, unreadable grant (Inconclusive, never Verified), grant still present after delete | TESTED |
+| Mutation check of the verification | Forcing every check to `Verified` makes 3 tests fail | TESTED |
+| Mutation check of the zero-write proof (0.2.0) | An injected write in the runner makes its success test fail | TESTED |
+| Option B scope file fails closed | Placeholder scope → exit 2, 0 requests, no files | TESTED |
 | Workspace guard (`D:\src\scripts\workspace_guard.py`) | PASS before and after the changes | TESTED |
-| Behavior against a real tenant | Not run | NOT ESTABLISHED |
+| Behavior of the toolkit against a real tenant | Not run | NOT ESTABLISHED |
 
 ## 12. Remaining limitations
 
-1. Nothing is VERIFIED against a tenant. Every Graph shape is DISCOVERED from Microsoft Learn and TESTED against the
-   fake router only.
+1. The toolkit has not run against any tenant. Every Graph shape is DISCOVERED from Microsoft Learn and TESTED
+   against the fake router. The driveItem request body is additionally consistent with Akole's live manual request
+   (§7.1), which is evidence about the format, not about this code.
 2. Application grants on sites and lists are unreadable without `Sites.FullControl.All` (reported as NOT CHECKED).
+   Option B does not request it.
 3. A delegated session may not see other users' OneDrives (reported with a note, never as absence).
 4. Requested-versus-granted covers app role assignments and delegated grants, not directory role assignments of the
    service principal.
-5. The validation runner and the package are not part of CI on a remote (no remote exists).
-6. Known exclusions from 0.1.0 still apply (rotation, content types, navigation, SharePoint groups, membership,
+5. Post-grant and revocation checks read with the operator's own session. If that session cannot list the
+   permission, the check is `Inconclusive`, not passed. Because permission visibility depends on the caller, a 404
+   after a delete proves the grant is gone from the operator's view. Runtime confirmation is the consumer's probe.
+6. The pre-grant consent check reads the configuration, not the tenant. Confirm actual consent with
+   `Compare-M365ApplicationPermission`.
+7. `permissionSummary` is a count of what one caller could list, not effective access. Employee authorization
+   validation remains with the consumer (contract §11).
+8. The validation runner and the package are not part of CI on a remote (no remote exists).
+9. Known exclusions from 0.1.0 still apply (rotation, content types, navigation, SharePoint groups, membership,
    OneDrive provisioning).
-7. The package's reproducibility is claimed for the same commit and .NET runtime only.
+10. The package's reproducibility is claimed for the same commit and .NET runtime only.
 
 ## 13. Decision and next authorized boundary
 
-- **Decision:** 0.2.0 is a local candidate. B1 execution is BLOCKED on the owner's tenant decision and sign-in.
-- **Next boundary:** the owner (1) chooses option A or B and fills in `config/b1-scope.json`, (2) runs §5.2, and (3)
-  returns `validation.json`. Then the plan in §6 needs its own approval. B2 (license) and B3 (remote) remain open
-  owner decisions.
+- **Decision:** 0.3.0 is the local integration candidate. It supersedes 0.2.0 for Akole once its package hash is
+  handed over (0.2.0 stays valid for what it was accepted for; nothing in it is withdrawn). It is offline-tested and
+  not approved for operational mutations. B1 execution is BLOCKED on the owner only: the approved values in
+  `config/b1-scope.json` and the interactive sign-in.
+- **Next boundary:** the owner runs `docs/runbooks.md` section F and names the evidence folder. The agent then reads
+  it locally and records sanitized results in §5.5. No consent, no apply and no grant is part of that boundary. §6
+  still needs a non-operational tenant and its own approval. B2 (license) and B3 (remote) remain open owner decisions.

@@ -38,7 +38,7 @@ See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDriv
 validation procedures. Consumers without a package feed use the local package
 (`scripts/Build-M365ProvisioningPackage.ps1`, see [docs/integration-contract.md](docs/integration-contract.md) §10).
 
-## Capability status (0.2.0)
+## Capability status (0.3.0)
 
 Every row is TESTED offline against a fake Graph router. Nothing has yet been VERIFIED against a real tenant
 (see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
@@ -52,6 +52,9 @@ Every row is TESTED offline against a fake Graph router. Nothing has yet been VE
 | Application create, adopt and additive update (redirect URIs, required permissions, tag) | Implemented |
 | Admin consent: application (app role assignments) and delegated (AllPrincipals grants) | Implemented |
 | Selected grants on sites, libraries, folders and OneDrive folders (create, raise, drift) | Implemented; list and driveItem request bodies corrected in 0.2.0 |
+| Grant read-back after create or raise, and revocation check after rollback | Implemented (0.3.0) |
+| Pre-grant warnings: missing covering Selected consent, inheritance break | Implemented (0.3.0) |
+| Sanitized, caller-dependent permission summary on folders | Implemented (0.3.0) |
 | Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
 | Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |
 | Configuration export (brownfield), drift detection, journal-based rollback | Implemented |

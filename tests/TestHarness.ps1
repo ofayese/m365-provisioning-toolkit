@@ -34,7 +34,7 @@ function global:New-TkGraphError {
 }
 
 function global:Reset-TkGraph {
-    $global:TkGraph = @{ Routes = [Collections.Generic.List[object]]::new(); Calls = [Collections.Generic.List[object]]::new(); Counter = 0 }
+    $global:TkGraph = @{ Routes = [Collections.Generic.List[object]]::new(); Calls = [Collections.Generic.List[object]]::new(); Counter = 0; Grants = @{} }
 }
 
 function global:Add-TkRoute {
@@ -92,8 +92,32 @@ function global:Add-TkCreateRoutes {
     Add-TkRoute -Method POST -Pattern '^v1\.0/sites/site-1/lists$' -Response @{ id = 'list-1' }
     Add-TkRoute -Pattern '^v1\.0/sites/site-1/lists/list-1/drive' -Response @{ id = 'drive-1' }
     Add-TkRoute -Method POST -Pattern '/columns$' -Response { @{ id = (New-TkId) } }
-    Add-TkRoute -Method POST -Pattern '/permissions$' -Response { @{ id = (New-TkId) } }
+    Add-TkGrantStoreRoutes
     Add-TkRoute -Method POST -Pattern '/children$' -Response { @{ id = (New-TkId) } }
+}
+
+function global:Add-TkGrantStoreRoutes {
+    # Grants behave like Graph's: a POST is readable at .../permissions/{id} (echoing the application in grantedToV2 and,
+    # for site grants, grantedToIdentitiesV2), a PATCH changes its roles and a DELETE makes it 404.
+    Add-TkRoute -Method POST -Pattern '/permissions$' -Response {
+        param($u, $b)
+        $id = New-TkId
+        $app = if ($b.grantedToV2) { $b.grantedToV2.application } else { @($b.grantedToIdentities)[0].application }
+        $global:TkGraph.Grants["$u/$id"] = @{ id = $id; roles = @($b.roles); grantedToV2 = @{ application = @{ id = $app.id } }; grantedToIdentitiesV2 = @(@{ application = @{ id = $app.id } }) }
+        @{ id = $id; roles = @($b.roles) }
+    }
+    Add-TkRoute -Pattern '/permissions/[^/?]+$' -Response {
+        param($u)
+        if ($global:TkGraph.Grants.ContainsKey($u)) { return $global:TkGraph.Grants[$u] }
+        throw (New-TkGraphError -Status 404)
+    }
+    Add-TkRoute -Method PATCH -Pattern '/permissions/[^/?]+$' -Response {
+        param($u, $b)
+        if (-not $global:TkGraph.Grants.ContainsKey($u)) { throw (New-TkGraphError -Status 404) }
+        $global:TkGraph.Grants[$u].roles = @($b.roles)
+        $global:TkGraph.Grants[$u]
+    }
+    Add-TkRoute -Method DELETE -Pattern '/permissions/[^/?]+$' -Response { param($u) $global:TkGraph.Grants.Remove($u); $null }
 }
 
 function global:Add-TkGreenfieldDiscoveryRoutes {

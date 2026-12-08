@@ -94,28 +94,117 @@ directory roles the plan needs.
 ## E. Credential hygiene
 
 Plans report expiring or expired client secrets and certificates as Warning findings. The toolkit never reads or
-prints credential values. Rotation (`addKey` / `addPassword`) is not automated (0.2.0): rotate in the Entra admin
+prints credential values. Rotation (`addKey` / `addPassword`) is not automated (0.3.0): rotate in the Entra admin
 center or with your secret-management process, then plan again to confirm the warning is gone.
 
-## F. Read-only validation of an approved scope
+## F. Read-only validation of an approved scope (authentication and validation procedure)
 
-Use this before any apply in a tenant the toolkit has not touched yet. It reads, exports and plans; it changes
-nothing. The full procedure, permissions and consent cautions are in `docs/b1-tenant-validation.md`.
+This is the single procedure for signing in and running a read-only validation. It covers the B1 decision
+(Option B): the identified **operational** tenant, read-only, approved resources only. The same steps serve a test
+tenant with `environment: Test`.
 
-1. Copy `examples/validation-scope.example.json` to `config/<name>.json` (ignored by Git). List only the
-   owner-approved tenant, application IDs, site URLs, library folders (`<library>/<path>`) and OneDrive folders,
-   and fill in `approval`.
-2. Sign in yourself, in a new PowerShell 7 session, with read scopes only and no token cache on disk:
-   ```powershell
-   Connect-MgGraph -TenantId <tenant-id> -ContextScope Process -NoWelcome `
-       -Scopes User.Read, Application.Read.All, Directory.Read.All, Sites.Read.All, Files.Read.All
-   ```
-   If the sign-in asks for consent, cancel it: a consent prompt means a new grant, which needs its own approval.
-3. Run:
-   ```powershell
-   ./scripts/Invoke-M365ReadOnlyValidation.ps1 -ScopePath ./config/<name>.json -OutputDirectory ./evidence/<run>
-   ```
-   Exit 0: everything was read. Exit 7: some reads failed (see `steps`). Exit 3: wrong tenant or not signed in; nothing
-   else was read. Exit 1 with `MutationDetected`: stop and report it as an incident.
-4. Check `validation.json`: `requestAudit.writesSent` and `writesRefused` must be 0. Then `Disconnect-MgGraph`.
+**Boundaries.** No new consent, no tenant change, no grant, no apply. The owner signs in and completes MFA; no one
+else and no script does. If anything below would change the tenant, stop instead.
 
+**Roles.** The owner approves the scope, signs in, runs steps 3–6 and keeps the evidence. The toolkit owner-agent
+prepares the scope file and reads the evidence afterwards. It never signs in.
+
+### F0. Local checks (no tenant contact)
+
+```powershell
+Set-Location D:\src\Projects\m365-provisioning-toolkit
+git status --short; git log -1 --format=%H        # clean tree; note the commit
+(Import-PowerShellDataFile .\src\M365.Provisioning\M365.Provisioning.psd1).ModuleVersion
+Get-Module -ListAvailable Microsoft.Graph.Authentication | Select-Object Version   # 2.41.2 tested
+```
+
+### F1. Consent check in the browser (read-only)
+
+Entra admin center → Enterprise applications → *Microsoft Graph Command Line Tools* → Permissions. Note which of
+these delegated scopes are already granted, by admin consent or by your own user consent:
+
+| Scope | Needed for | If not already granted |
+|---|---|---|
+| `User.Read` | Sign-in; tenant binding | Do not run |
+| `Application.Read.All` | Applications, service principals, requested versus granted | Leave out; those steps fail (exit 7) |
+| `Directory.Read.All` | Delegated grants, permission names | Leave out; the permission comparison is incomplete |
+| `Sites.Read.All` | Sites, libraries, library folders | Leave out; site steps fail |
+| `Files.Read.All` | Library and OneDrive folders and their permissions | Leave out; folder and OneDrive steps fail |
+
+Do not add `Sites.FullControl.All`. Without it, application grants on sites and libraries are reported as
+`NOT CHECKED`, never as "none". Folder permissions are read with `Files.Read.All`.
+
+If the application is not listed at all, the first sign-in would register it in the tenant. That is a tenant
+change: stop and decide first.
+
+### F2. Complete the approved scope
+
+Edit `config\b1-scope.json` (ignored by Git; prepared with placeholders that fail validation on purpose). Replace
+every `REPLACE` value: the tenant ID, one verified domain, `approvedBy`, `approvedUtc` (for example
+`2026-12-09T09:00:00Z`), and only the approved application client IDs, site URLs, `<library>/<path>` folders and
+OneDrive owners with folders. Delete any entry type that is not approved. Keep `environment: OperationalReadOnly`
+and the `reference`. Then validate it locally:
+
+```powershell
+Test-Json -Json (Get-Content .\config\b1-scope.json -Raw) `
+    -SchemaFile .\src\M365.Provisioning\schemas\m365-provisioning.validation-scope.v1.schema.json   # must be True
+```
+
+### F3. Sign in (owner, interactive, MFA)
+
+Open a new window so that the token lives only in this process and no cache is written to disk:
+
+```powershell
+pwsh -NoProfile
+Set-Location D:\src\Projects\m365-provisioning-toolkit
+Import-Module Microsoft.Graph.Authentication -RequiredVersion 2.41.2
+Connect-MgGraph -TenantId <tenant-id> -ContextScope Process -NoWelcome `
+    -Scopes User.Read, Application.Read.All, Directory.Read.All, Sites.Read.All, Files.Read.All
+```
+
+Leave out any scope F1 showed as not granted. **If a consent prompt appears, cancel it**, note which scope it asked
+for, and stop: accepting it would create a permission grant. Then check, on screen only:
+`(Get-MgContext).TenantId` is the approved tenant, and `(Get-MgContext).Scopes` lists nothing beyond the requested
+scopes.
+
+### F4. Run the validation (same window)
+
+```powershell
+.\scripts\Invoke-M365ReadOnlyValidation.ps1 -ScopePath .\config\b1-scope.json -OutputDirectory .\evidence\b1-<yyyymmdd>
+$LASTEXITCODE
+```
+
+| Exit | Meaning | Action |
+|---|---|---|
+| 0 | Every step read successfully | Continue |
+| 7 | Some reads failed (usually Authorization); the others completed | Continue; the failures are findings |
+| 2 | The scope file is invalid; nothing was contacted | Fix F2 |
+| 3 | Wrong tenant or no session; nothing beyond the organization record was read | Stop; check F3 |
+| 1 with `MutationDetected` | A write was sent or refused | **Stop.** Report it as an incident; do not rerun |
+
+The run binds to the tenant first, then reads only the scope. It writes `validation.json`, `requests.json` and,
+with `exportAndPlan`, `export.json` and `plan.json`. The plan shows what an apply *would* do; nothing applies it.
+
+### F5. Check before disconnecting
+
+```powershell
+$v = Get-Content .\evidence\b1-<yyyymmdd>\validation.json -Raw | ConvertFrom-Json
+$v.status; $v.requestAudit.writesSent; $v.requestAudit.writesRefused     # both counts must be 0
+$v.tenantBinding | Format-Table check, status
+$v.steps | Format-Table step, status, classification
+```
+
+### F6. Sign out
+
+`Disconnect-MgGraph`, then close the window.
+
+### F7. Hand back
+
+The files under `evidence\b1-<yyyymmdd>\` name the tenant, users and resources. They stay on this machine (Git ignores
+`evidence/`). Tell the toolkit owner-agent the folder name; it reads the files locally and reports only sanitized
+results: statuses, exit code, counts and the `permissionSummary` of each folder. It reports no IDs, URLs or user
+names. Do not paste the files into a chat or a ticket.
+
+**Caller-dependent visibility.** A folder's `permissionSummary` is the administrator's view. To compare it with the
+runtime identity's view (for LiZ, Akole's runtime probe), the runtime side reports the same counts. A difference is
+a finding to investigate, not proof of either view (contract §11).

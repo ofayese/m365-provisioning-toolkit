@@ -148,6 +148,39 @@ Describe 'Approved library folder discovery' {
         $state.folders[2].libraryExists | Should -BeFalse
     }
 
+    It 'summarizes the visible permissions without identities or URLs, and marks the view as caller-dependent' {
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/2026\?' -Response @{ id = 'item-2026'; name = '2026'; folder = @{ childCount = 0 } }
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-2026/permissions$' -Response @{ value = @(
+                @{ id = 'p-app'; roles = @('read'); grantedToV2 = @{ application = @{ id = $script:appId; displayName = 'Contoso Reporting' } } }
+                @{ id = 'p-anon'; roles = @('read'); link = @{ scope = 'anonymous'; type = 'view'; webUrl = 'https://contoso-my.sharepoint.com/:f:/secret-share' }; shareId = 'secret-share-id' }
+                @{ id = 'p-org'; roles = @('write'); link = @{ scope = 'organization'; type = 'edit' } }
+                @{ id = 'p-user'; roles = @('write'); grantedToV2 = @{ user = @{ id = 'user-guid-x'; email = 'person@contoso.com'; displayName = 'Person X' } } }
+                @{ id = 'p-owners'; roles = @('owner'); grantedToV2 = @{ siteGroup = @{ id = '3'; displayName = 'Finance Owners' } }; inheritedFrom = @{ id = 'parent-item' } }
+            ) }
+        $state = Get-M365SiteState -Url 'https://contoso.sharepoint.com/sites/finance' -FolderPath 'Quarterly Reports/2026'
+        $summary = $state.folders[0].permissionSummary
+        $summary.visibleTotal | Should -Be 5
+        $summary.byKind.application | Should -Be 1
+        $summary.byKind.link | Should -Be 2
+        $summary.byKind.user | Should -Be 1
+        $summary.byKind.siteGroup | Should -Be 1
+        $summary.linksByScope.anonymous | Should -Be 1
+        $summary.linksByScope.organization | Should -Be 1
+        $summary.inherited | Should -Be 1
+        $summary.visibility | Should -Be 'CallerDependent'
+        $summary.note | Should -Match 'not an effective-access inventory'
+        $json = $summary | ConvertTo-Json -Depth 10
+        foreach ($secret in 'secret-share', 'person@contoso.com', 'Person X', 'user-guid-x', 'Finance Owners', 'p-anon', 'parent-item') { $json | Should -Not -Match ([regex]::Escape($secret)) }
+    }
+
+    It 'reports unreadable permissions as not checked, with no summary' {
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/2026\?' -Response @{ id = 'item-2026'; name = '2026'; folder = @{ childCount = 0 } }
+        Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-2026/permissions$' -Status 403
+        $state = Get-M365SiteState -Url 'https://contoso.sharepoint.com/sites/finance' -FolderPath 'Quarterly Reports/2026'
+        $state.folders[0].permissionSummary | Should -BeNullOrEmpty
+        $state.folders[0].notChecked | Should -Match 'Authorization'
+    }
+
     It 'never presents a OneDrive 404 as proof that the OneDrive does not exist' {
         Add-TkRoute -Pattern '^v1\.0/users/other%40contoso\.onmicrosoft\.com/drive' -Status 404
         $state = Get-M365OneDriveFolderState -UserPrincipalName 'other@contoso.onmicrosoft.com' -FolderPath 'Connector'
@@ -239,6 +272,17 @@ exit $code
         $r = Invoke-Runner -Scope $scope
         $r.ExitCode | Should -Be 2
         @($r.Calls) | Should -BeNullOrEmpty
+    }
+
+    It 'requires an approval reference for a read-only run in an operational tenant (exit 2) and contacts nothing' {
+        $scope = New-Scope
+        $scope.approval.environment = 'OperationalReadOnly'
+        $scope.approval.Remove('reference')
+        $r = Invoke-Runner -Scope $scope
+        $r.ExitCode | Should -Be 2
+        @($r.Calls) | Should -BeNullOrEmpty
+        $scope.approval.reference = 'Owner directive: restricted read-only validation, Option B'
+        (Invoke-Runner -Scope $scope).ExitCode | Should -Be 0
     }
 
     It 'records a failed read, continues with the others, and exits 7 with no write sent' {

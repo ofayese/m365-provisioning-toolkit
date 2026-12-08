@@ -75,7 +75,7 @@ function Get-M365SiteState {
         [pscustomobject][ordered]@{
             library = $libraryName; libraryExists = [bool]$library; path = $path; exists = [bool]$state
             itemId = $(if ($state) { $state.itemId } else { $null }); isFolder = $(if ($state) { $state.isFolder } else { $null })
-            applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
+            applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); permissionSummary = $(if ($state) { $state.permissionSummary } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
         }
     }
     [pscustomobject][ordered]@{

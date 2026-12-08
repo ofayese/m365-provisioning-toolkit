@@ -38,20 +38,56 @@ function Resolve-M365TkGrantIdentity {
     [pscustomobject]@{ AppId = "$($Grant.appId)".ToLowerInvariant(); DisplayName = $Grant.displayName; Label = $Grant.appId; IsPending = $false }
 }
 
-function Get-M365TkApplicationPermission {
-    # Existing application grants on a permissions collection, with roles (read individually when the list omits them).
-    param([Parameter(Mandatory)][string]$PermissionsUri)
-    foreach ($permission in @(Invoke-M365TkGraphRequest -Uri $PermissionsUri -All)) {
-        $identities = @($permission.grantedToIdentitiesV2) + @($permission.grantedToIdentities) + @($permission.grantedToV2) + @($permission.grantedTo) | Where-Object { $_ }
-        $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
-        if (-not $appIds) { continue }
-        $roles = @($permission.roles)
-        if (-not $roles) { $roles = @((Invoke-M365TkGraphRequest -Uri "$PermissionsUri/$($permission.id)").roles) }
-        foreach ($appId in $appIds) {
-            $name = @($identities | Where-Object { "$($_.application.id)" -ieq $appId } | ForEach-Object { "$($_.application.displayName)" } | Where-Object { $_ }) | Select-Object -First 1
-            [pscustomobject]@{ Id = "$($permission.id)"; AppId = $appId; DisplayName = $name; Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
-        }
+function ConvertTo-M365TkApplicationGrant {
+    # The application grants in one permission object, with roles (read individually when the list omits them).
+    param([Parameter(Mandatory)]$Permission, [Parameter(Mandatory)][string]$PermissionsUri)
+    $identities = @($Permission.grantedToIdentitiesV2) + @($Permission.grantedToIdentities) + @($Permission.grantedToV2) + @($Permission.grantedTo) | Where-Object { $_ }
+    $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
+    if (-not $appIds) { return }
+    $roles = @($Permission.roles)
+    if (-not $roles) { $roles = @((Invoke-M365TkGraphRequest -Uri "$PermissionsUri/$($Permission.id)").roles) }
+    foreach ($appId in $appIds) {
+        $name = @($identities | Where-Object { "$($_.application.id)" -ieq $appId } | ForEach-Object { "$($_.application.displayName)" } | Where-Object { $_ }) | Select-Object -First 1
+        [pscustomobject]@{ Id = "$($Permission.id)"; AppId = $appId; DisplayName = $name; Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
     }
+}
+
+function Get-M365TkApplicationPermission {
+    # Existing application grants on a permissions collection.
+    param([Parameter(Mandatory)][string]$PermissionsUri)
+    foreach ($permission in @(Invoke-M365TkGraphRequest -Uri $PermissionsUri -All)) { ConvertTo-M365TkApplicationGrant -Permission $permission -PermissionsUri $PermissionsUri }
+}
+
+$script:M365TkPermissionVisibilityNote = 'Counts are only what this caller could list. Graph returns different permission sets to different callers (an app-only listing has omitted a sharing link that an administrator listing showed), so this is not an effective-access inventory. Compare an administrator run with the runtime identity''s view before relying on it.'
+
+function Get-M365TkPermissionSummary {
+    <#
+    Sanitized counts of the permissions a caller can see on one item: by kind, sharing links by scope, and how many
+    are inherited. No identities, names, IDs or URLs are returned, so two runs (administrator and runtime identity)
+    can be compared and shared safely.
+    #>
+    param([AllowEmptyCollection()][object[]]$Permissions)
+    $byKind = [ordered]@{ application = 0; user = 0; group = 0; siteUser = 0; siteGroup = 0; link = 0; other = 0 }
+    $linkScopes = [ordered]@{ anonymous = 0; organization = 0; users = 0; existingAccess = 0; other = 0 }
+    $inherited = 0
+    foreach ($permission in @($Permissions | Where-Object { $_ })) {
+        if ($permission.inheritedFrom) { $inherited++ }
+        if ($permission.link) {
+            $byKind.link++
+            $scope = "$($permission.link.scope)"
+            if ($linkScopes.Contains($scope)) { $linkScopes[$scope]++ } else { $linkScopes.other++ }
+            continue
+        }
+        $grantee = if ($permission.grantedToV2) { $permission.grantedToV2 } elseif ($permission.grantedTo) { $permission.grantedTo } else { @($permission.grantedToIdentitiesV2 + $permission.grantedToIdentities | Where-Object { $_ })[0] }
+        $kind = 'other'
+        if ($grantee) {
+            foreach ($candidate in 'application', 'siteGroup', 'siteUser', 'group', 'user') {
+                if ($grantee.$candidate) { $kind = $candidate; break }
+            }
+        }
+        $byKind[$kind]++
+    }
+    [pscustomobject][ordered]@{ visibleTotal = @($Permissions | Where-Object { $_ }).Count; byKind = [pscustomobject]$byKind; linksByScope = [pscustomobject]$linkScopes; inherited = $inherited; visibility = 'CallerDependent'; note = $script:M365TkPermissionVisibilityNote }
 }
 
 function Get-M365TkDriveFolderState {
@@ -61,13 +97,19 @@ function Get-M365TkDriveFolderState {
     $item = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId/root:/$(ConvertTo-M365TkPathSegment $FolderPath)?`$select=id,name,folder,webUrl"
     if (-not $item) { return $null }
     $grants = $null
+    $summary = $null
     $note = $null
-    try { $grants = @(Get-M365TkApplicationPermission -PermissionsUri "v1.0/drives/$DriveId/items/$($item.id)/permissions" | ForEach-Object { [pscustomobject][ordered]@{ permissionId = $_.Id; appId = $_.AppId; displayName = $_.DisplayName; roles = $_.Roles } }) }
+    $permissionsUri = "v1.0/drives/$DriveId/items/$($item.id)/permissions"
+    try {
+        $permissions = @(Invoke-M365TkGraphRequest -Uri $permissionsUri -All)
+        $grants = @($permissions | ForEach-Object { ConvertTo-M365TkApplicationGrant -Permission $_ -PermissionsUri $permissionsUri } | ForEach-Object { [pscustomobject][ordered]@{ permissionId = $_.Id; appId = $_.AppId; displayName = $_.DisplayName; roles = $_.Roles } })
+        $summary = Get-M365TkPermissionSummary -Permissions $permissions
+    }
     catch {
         if ($_.Exception.Data['Classification'] -ne 'Authorization') { throw }
-        $note = 'Application grants were not readable (Authorization).'
+        $note = 'Permissions were not readable by this caller (Authorization).'
     }
-    [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool]$item.folder; webUrl = "$($item.webUrl)"; applicationGrants = $grants; notChecked = $note }
+    [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool]$item.folder; webUrl = "$($item.webUrl)"; applicationGrants = $grants; permissionSummary = $summary; notChecked = $note }
 }
 
 function New-M365TkGrantBody {
@@ -92,6 +134,47 @@ function New-M365TkGrantBody {
         return [ordered]@{ roles = $Roles; grantedToIdentities = @([ordered]@{ application = [ordered]@{ id = $AppId; displayName = $DisplayName } }) }
     }
     throw "No documented grant body for '$PermissionsUri' (UnsupportedGrantTarget)."
+}
+
+# Selected scopes that let a grantee use a grant on each target kind. A higher-level scope covers lower-level grants,
+# never the reverse (permissions-selected-overview, consent behavior note 4).
+$script:M365TkSelectedScopesByTarget = @{
+    Site      = @('Sites.Selected')
+    List      = @('Sites.Selected', 'Lists.SelectedOperations.Selected')
+    DriveItem = @('Sites.Selected', 'Lists.SelectedOperations.Selected', 'ListItems.SelectedOperations.Selected', 'Files.SelectedOperations.Selected')
+}
+
+function Get-M365TkGrantTargetKind {
+    param([Parameter(Mandatory)][string]$PermissionsUri)
+    if ($PermissionsUri -match '^v1\.0/drives/.+/items/') { return 'DriveItem' }
+    if ($PermissionsUri -match '^v1\.0/sites/.+/lists/') { return 'List' }
+    'Site'
+}
+
+function Add-M365TkGrantPrecheckFinding {
+    <#
+    Pre-grant verification, from the configuration alone (no tenant read). A grant is useless unless the grantee also
+    holds a Selected application permission that covers the target level, so a managed application that does not
+    declare one gets a Warning. For an application the configuration does not manage, the check cannot be made here;
+    Compare-M365ApplicationPermission reads it from the tenant. List and folder grants also break inheritance.
+    #>
+    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][string]$PermissionsUri, [Parameter(Mandatory)][Collections.IDictionary]$Grant, [Parameter(Mandatory)][hashtable]$ApplicationIndex, [Parameter(Mandatory)]$Findings, [switch]$Creates)
+    $kind = Get-M365TkGrantTargetKind -PermissionsUri $PermissionsUri
+    $accepted = $script:M365TkSelectedScopesByTarget[$kind]
+    if ($Grant.applicationKey -and $ApplicationIndex.ContainsKey($Grant.applicationKey)) {
+        $declared = @(foreach ($access in @($ApplicationIndex[$Grant.applicationKey].requiredResourceAccess | Where-Object { $_ })) {
+                if ((Resolve-M365TkResourceAppId -Resource $access.resource) -ieq $script:M365TkWellKnownResource.MicrosoftGraph) { @($access.application | Where-Object { $_ }) }
+            })
+        if (-not @($declared | Where-Object { $accepted -contains $_ })) {
+            $Findings.Add((New-M365TkFinding -ResourceKey $Label -Kind Warning -Message "$($Grant.applicationKey) declares no application permission that covers a $kind grant; the grant would give it no access." -Resolution "Declare one of $($accepted -join ', ') for Microsoft Graph, or remove the grant."))
+        }
+    }
+    elseif ($Grant.appId) {
+        $Findings.Add((New-M365TkFinding -ResourceKey $Label -Kind Warning -Message "Consent for $($Grant.appId) is not managed by this configuration, so the plan cannot confirm it holds one of $($accepted -join ', ')." -Resolution 'Run Compare-M365ApplicationPermission for that application before applying.'))
+    }
+    if ($Creates -and $kind -ne 'Site') {
+        $Findings.Add((New-M365TkFinding -ResourceKey $Label -Kind Warning -Message "A $kind grant breaks permission inheritance on the target; access then flows down to its children, and the target counts toward the unique-permission limits of its list." -Resolution 'Confirm the effect on existing sharing on this target before applying.'))
+    }
 }
 
 function Add-M365TkGrantPlan {
@@ -122,9 +205,11 @@ function Add-M365TkGrantPlan {
                 $Findings.Add((New-M365TkFinding -ResourceKey $Label -Kind $kind -Message $message))
                 continue
             }
-            $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation UpdateApplicationGrant -Tier PermissionGrant -Description "Raise $($identity.Label) from $($current.Roles -join ',') to $($roles -join ',') on $Label." -Method PATCH -Uri "$PermissionsUri/$($current.Id)" -Body ([ordered]@{ roles = $roles }) -Previous @{ roles = $current.Roles } -Rollback @{ method = 'PATCH'; uri = "$PermissionsUri/$($current.Id)"; body = @{ roles = $current.Roles } }))
+            Add-M365TkGrantPrecheckFinding -Label $Label -PermissionsUri $PermissionsUri -Grant $grant -ApplicationIndex $ApplicationIndex -Findings $Findings
+            $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation UpdateApplicationGrant -Tier PermissionGrant -Description "Raise $($identity.Label) from $($current.Roles -join ',') to $($roles -join ',') on $Label." -Method PATCH -Uri "$PermissionsUri/$($current.Id)" -Body ([ordered]@{ roles = $roles }) -Previous @{ roles = $current.Roles; appId = $identity.AppId } -Rollback @{ method = 'PATCH'; uri = "$PermissionsUri/$($current.Id)"; body = @{ roles = $current.Roles } }))
             continue
         }
+        Add-M365TkGrantPrecheckFinding -Label $Label -PermissionsUri $PermissionsUri -Grant $grant -ApplicationIndex $ApplicationIndex -Findings $Findings -Creates
         $body = New-M365TkGrantBody -PermissionsUri $PermissionsUri -Roles $roles -AppId $identity.AppId -DisplayName $identity.DisplayName
         $Actions.Add((New-M365TkAction -ResourceKey $Label -Operation CreateApplicationGrant -Tier PermissionGrant -Description "Grant $($identity.Label) $($roles -join ',') on $Label (Selected scope)." -Method POST -Uri $PermissionsUri -Body $body -Rollback @{ method = 'DELETE'; uri = "$PermissionsUri/{result.id}" }))
     }

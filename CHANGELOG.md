@@ -3,7 +3,33 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
-## 0.2.0 — unreleased (local branch `feature/foundation`)
+## 0.3.0 — unreleased (local branch `feature/foundation`)
+
+Integration contract 1.2 (additive). Configuration schema 1.0 and envelope schema 1.0 are unchanged. The
+validation-scope schema 1.0 gains one rule: an `OperationalReadOnly` approval must carry a `reference`.
+
+### Added
+- **Post-grant verification.** After `CreateApplicationGrant` or `UpdateApplicationGrant`, the executor reads the
+  permission back and compares its application ID and highest role with what was sent. The journal entry gains
+  `verification` (`Verified`, `Mismatch`, `NotFound` or `Inconclusive`). `Mismatch` and `NotFound` stop the run with
+  classification `GrantVerificationFailed`, and the entry keeps its rollback. `Inconclusive` (the read itself was
+  refused) is recorded and is never reported as verified.
+- **Revocation verification.** After a rollback deletes a grant, the permission must return 404. If it is still
+  readable, the entry fails with `RevocationNotVerified`.
+- **Pre-grant checks in the plan** (Warning findings, no tenant read): a managed application that declares no
+  Selected application permission covering the target level (site: `Sites.Selected`; list: also
+  `Lists.SelectedOperations.Selected`; file or folder: also `ListItems.` or `Files.SelectedOperations.Selected`);
+  consent of an unmanaged appId cannot be confirmed by the plan; a list or folder grant breaks inheritance.
+- **Caller-dependent permission visibility.** Folder discovery (`Get-M365SiteState -FolderPath`,
+  `Get-M365OneDriveFolderState`) returns `permissionSummary`: counts by grantee kind, sharing links by scope and
+  inherited entries, with no identities, names, IDs or URLs, marked `visibility: CallerDependent`. It supports
+  comparing an administrator view with a runtime identity's view.
+
+### Changed
+- Plans that update a grant record the application ID in `previous`. Plan digests change for such plans.
+- The fake Graph used by the tests keeps created grants, so read-back and revocation are tested for real.
+
+## 0.2.0 — local candidate (commit ef66000, package SHA-256 21f22de3…b18c8)
 
 Integration contract 1.1. Configuration schema 1.0 and envelope schema 1.0 are unchanged.
 

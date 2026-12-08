@@ -20,6 +20,7 @@ Describe 'Rollback from an apply journal' {
         $applied.status | Should -Be 'Succeeded'
         $global:TkGraph.Calls.Clear()
         Add-TkRoute -Method DELETE -Pattern '.' -Response $null
+        Add-TkGrantStoreRoutes
         Add-TkRoute -Pattern '/items/id-\d{4}/children\?' -Response @{ value = @() }
     }
     AfterEach { Remove-Item -LiteralPath $script:journalPath, $script:rollbackJournal -ErrorAction SilentlyContinue }

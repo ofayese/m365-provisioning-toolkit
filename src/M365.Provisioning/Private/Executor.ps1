@@ -3,6 +3,8 @@
 
 $script:M365TkPollAttempts = 18
 $script:M365TkPollSeconds = 10
+$script:M365TkVerifyAttempts = 3
+$script:M365TkVerifySeconds = 2
 $script:M365TkReferencePattern = '\{\{([a-z]+)\|([^|}]+)\|([A-Za-z]+)\}\}'
 
 function Resolve-M365TkText {
@@ -72,6 +74,87 @@ function Wait-M365TkResource {
     $null
 }
 
+function Get-M365TkGrantExpectation {
+    # The application and roles a grant action is meant to leave in place. AppId is $null when the action does not
+    # name one (a rollback restore), in which case only the roles are compared.
+    param([Parameter(Mandatory)]$Action, $Body)
+    $appId = $null
+    if ($Body) {
+        $identity = $null
+        if ($Body.grantedToV2) { $identity = $Body.grantedToV2 }
+        elseif ($Body.grantedToIdentities) { $identity = @($Body.grantedToIdentities)[0] }
+        if ($identity -and $identity.application) { $appId = "$($identity.application.id)" }
+    }
+    if (-not $appId -and $Action.previous -and $Action.previous.appId) { $appId = "$($Action.previous.appId)" }
+    $roles = if ($Body -and $Body.roles) { @($Body.roles) } else { @() }
+    @{ AppId = $(if ($appId) { $appId.ToLowerInvariant() } else { $null }); Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
+}
+
+function Test-M365TkGrantReadBack {
+    <#
+    Post-grant verification. Reads the permission back and compares its application and highest role with what was
+    sent. Verified and Mismatch are definite; Inconclusive means the read itself failed (for example the caller may
+    not list permissions), which is recorded and not treated as success. A read that cannot see the permission
+    reports NotFound. Nothing here writes.
+    #>
+    param([Parameter(Mandatory)][string]$PermissionUri, [Parameter(Mandatory)][hashtable]$Expected)
+    $record = [ordered]@{ check = 'GrantReadBack'; status = $null; expectedRoles = $Expected.Roles; observedRoles = @(); appIdMatched = $null; message = $null; timeUtc = $null }
+    $permission = $null
+    try {
+        for ($attempt = 1; $attempt -le $script:M365TkVerifyAttempts; $attempt++) {
+            $permission = Get-M365TkGraphResource -Uri $PermissionUri
+            if ($permission) { break }
+            if ($attempt -lt $script:M365TkVerifyAttempts) { Start-Sleep -Seconds $script:M365TkVerifySeconds }
+        }
+    }
+    catch {
+        $record.status = 'Inconclusive'
+        $record.message = "The permission could not be read back ($(if ($_.Exception.Data['Classification']) { $_.Exception.Data['Classification'] } else { 'Unclassified' }))."
+        $record.timeUtc = [DateTime]::UtcNow.ToString('o')
+        return $record
+    }
+    $record.timeUtc = [DateTime]::UtcNow.ToString('o')
+    if (-not $permission) {
+        $record.status = 'NotFound'
+        $record.message = 'The permission was not found when read back.'
+        return $record
+    }
+    $observed = @(@($permission.roles) | ForEach-Object { "$_".ToLowerInvariant() } | Where-Object { $_ })
+    $record.observedRoles = $observed
+    $identities = @($permission.grantedToIdentitiesV2) + @($permission.grantedToIdentities) + @($permission.grantedToV2) + @($permission.grantedTo) | Where-Object { $_ }
+    $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ })
+    if ($Expected.AppId) { $record.appIdMatched = $appIds -contains $Expected.AppId }
+    $rank = { param($set) ($set | ForEach-Object { $script:M365TkRoleRank[$_] } | Measure-Object -Maximum).Maximum }
+    $rolesMatch = (& $rank $observed) -eq (& $rank $Expected.Roles)
+    $appMatch = (-not $Expected.AppId) -or $record.appIdMatched
+    $record.status = if ($rolesMatch -and $appMatch) { 'Verified' } else { 'Mismatch' }
+    if ($record.status -eq 'Mismatch') {
+        $record.message = "Read back roles '$($observed -join ',')' (expected '$($Expected.Roles -join ',')'); application matched: $($record.appIdMatched)."
+    }
+    $record
+}
+
+function Test-M365TkRevocation {
+    # Revocation verification after a grant is deleted: the permission must no longer be readable (404).
+    param([Parameter(Mandatory)][string]$PermissionUri)
+    $record = [ordered]@{ check = 'RevocationReadBack'; status = $null; message = $null; timeUtc = $null }
+    try {
+        for ($attempt = 1; $attempt -le $script:M365TkVerifyAttempts; $attempt++) {
+            $permission = Get-M365TkGraphResource -Uri $PermissionUri
+            if (-not $permission) { break }
+            if ($attempt -lt $script:M365TkVerifyAttempts) { Start-Sleep -Seconds $script:M365TkVerifySeconds }
+        }
+        $record.status = if ($permission) { 'StillPresent' } else { 'Verified' }
+        if ($permission) { $record.message = 'The permission is still readable after the delete.' }
+    }
+    catch {
+        $record.status = 'Inconclusive'
+        $record.message = "Revocation could not be confirmed ($(if ($_.Exception.Data['Classification']) { $_.Exception.Data['Classification'] } else { 'Unclassified' }))."
+    }
+    $record.timeUtc = [DateTime]::UtcNow.ToString('o')
+    $record
+}
+
 function Complete-M365TkAction {
     # Turns a response into the result registered for later references, including follow-up reads for resources
     # that Graph provisions asynchronously.
@@ -106,6 +189,28 @@ function Complete-M365TkAction {
             $Context[$Action.produces -replace '^list\|', 'drive|'] = @{ id = "$($drive.id)" }
             return @{ id = "$($result.id)"; driveId = "$($drive.id)" }
         }
+        { $_ -in 'CreateApplicationGrant', 'UpdateApplicationGrant', 'RollbackUpdateApplicationGrant' } {
+            if (-not $result.ContainsKey('id') -and $Action.operation -eq 'CreateApplicationGrant') { throw "$($Action.operation) returned no resource ID (UnexpectedResponse)." }
+            $permissionUri = if ($Action.operation -eq 'CreateApplicationGrant') { "$Uri/$($result.id)" } else { $Uri }
+            if (-not $result.ContainsKey('id')) { $result.id = ($Uri -split '/')[-1] }
+            $result.verification = Test-M365TkGrantReadBack -PermissionUri $permissionUri -Expected (Get-M365TkGrantExpectation -Action $Action -Body $Body)
+            if ($result.verification.status -in 'Mismatch', 'NotFound') {
+                $ex = [InvalidOperationException]::new("$($Action.operation) was accepted but the read-back did not match (GrantVerificationFailed): $($result.verification.message)")
+                $ex.Data['Classification'] = 'GrantVerificationFailed'
+                $ex.Data['PartialResult'] = $result
+                throw $ex
+            }
+            return $result
+        }
+        'RollbackCreateApplicationGrant' {
+            $result.verification = Test-M365TkRevocation -PermissionUri $Uri
+            if ($result.verification.status -eq 'StillPresent') {
+                $ex = [InvalidOperationException]::new("The grant delete was accepted but the permission is still readable (RevocationNotVerified).")
+                $ex.Data['Classification'] = 'RevocationNotVerified'
+                throw $ex
+            }
+            return $result
+        }
     }
     if (-not $result.ContainsKey('id') -and $Action.method -ne 'DELETE' -and $Action.method -ne 'PATCH') {
         throw "$($Action.operation) returned no resource ID (UnexpectedResponse)."
@@ -127,7 +232,7 @@ function Invoke-M365TkActionSet {
         $entry = [ordered]@{
             actionId = $action.id; resourceKey = $action.resourceKey; operation = $action.operation; tier = $action.tier
             description = $action.description; status = 'NotRun'; method = $action.method; uri = $null; resultId = $null
-            rollback = $null; classification = $null; message = $null; timeUtc = [DateTime]::UtcNow.ToString('o')
+            rollback = $null; verification = $null; classification = $null; message = $null; timeUtc = [DateTime]::UtcNow.ToString('o')
         }
         if ($stopped) {
             $entry.message = 'Not run because an earlier action failed or was blocked.'
@@ -160,13 +265,18 @@ function Invoke-M365TkActionSet {
             $result = Complete-M365TkAction -Action $action -Response $response -Uri $uri -Body $body -Context $Context
             if ($action.produces) { $Context[$action.produces] = $result }
             $entry.resultId = "$($result.id)"
+            if ($result.verification) { $entry.verification = $result.verification }
             $entry.status = 'Succeeded'
         }
         catch {
             $entry.status = 'Failed'
             $entry.classification = if ($_.Exception.Data['Classification']) { "$($_.Exception.Data['Classification'])" } else { 'Unclassified' }
             $entry.message = $_.Exception.Message
-            if ($_.Exception.Data['PartialResult']) { $result = $_.Exception.Data['PartialResult'] }
+            if ($_.Exception.Data['PartialResult']) {
+                $result = $_.Exception.Data['PartialResult']
+                if ($result.verification) { $entry.verification = $result.verification }
+                if ($result.id) { $entry.resultId = "$($result.id)" }
+            }
             $stopped = $true
         }
         if ($result -and $action.rollback) {

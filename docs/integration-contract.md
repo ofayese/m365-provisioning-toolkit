@@ -1,10 +1,10 @@
-# Integration contract — M365.Provisioning 0.2.0
+# Integration contract — M365.Provisioning 0.3.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **1.1** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
+Contract version: **1.2** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
 the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
 `rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
 consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
@@ -61,7 +61,7 @@ The script never signs in on its own. The caller either:
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.2.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.3.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -111,7 +111,14 @@ A **check** is `{ check, status, message, value }`, where `status` is one of `PA
 **Journal** (`kind: "journal"`). Fields: `correlationId`, `tenantId`, `planDigest`, `status`, `reasons[]`,
 `checks[]`, `entries[]` and `plan`.
 - Each entry has `actionId`, `operation`, `status` (`Succeeded` | `Failed` | `Blocked` | `NotRun` | `WhatIf`),
-  `uri`, `resultId`, `rollback` (with IDs already resolved), `classification` and `message`.
+  `uri`, `resultId`, `rollback` (with IDs already resolved), `verification` (1.2), `classification` and `message`.
+- `verification` (1.2) is set on grant actions. After `CreateApplicationGrant` or `UpdateApplicationGrant` it is
+  `{ check: "GrantReadBack", status, expectedRoles, observedRoles, appIdMatched, message, timeUtc }`, where `status` is
+  `Verified`, `Mismatch`, `NotFound` or `Inconclusive`. `Mismatch` and `NotFound` fail the entry
+  (`GrantVerificationFailed`) and keep its rollback. `Inconclusive` means the read-back itself was refused; the entry
+  stays `Succeeded`, and a consumer must not present it as verified. After a rollback deletes a grant it is
+  `{ check: "RevocationReadBack", status }` with `Verified`, `StillPresent` (entry fails, `RevocationNotVerified`)
+  or `Inconclusive`. Roles are compared by their highest rank (`read` < `write` < `owner` < `fullcontrol`).
 - Execution stops at the first failure. Later entries are `NotRun`.
 - Messages never contain service response text, tokens or credential material.
 
@@ -133,8 +140,8 @@ findings) and `plan`.
 | `Test-M365TenantBinding -ExpectedTenantId [-VerifiedDomain]` | Binding checks | Graph | — |
 | `Get-M365ApplicationState -AppId / -Key / -DisplayName` | Registration, service principal, consent, credential metadata | Graph | — |
 | `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | — |
-| `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants | Graph | — |
-| `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants | Graph | — |
+| `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants; `permissionSummary` per folder (1.2, §11) | Graph | — |
+| `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants; `folder.permissionSummary` (1.2, §11) | Graph | — |
 | `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | — |
 | `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | — | — |
 | `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | — |
@@ -172,6 +179,20 @@ first, and `-Connect` requests the first.
 Selected grant request bodies follow Microsoft Graph v1.0 as documented: `grantedToIdentities` (array) for a site,
 `grantedToV2` (one identity set) for a list and for a driveItem (library folder, OneDrive folder). 0.1.0 sent the
 site shape to every target; see `CHANGELOG.md`.
+
+**Pre-grant checks (1.2).** The plan adds `Warning` findings, without reading the tenant, when a grant cannot work
+or has side effects. A grantee needs a consented Selected application permission at or above the target's level;
+a lower-level scope never reaches a higher-level resource:
+
+| Target | Request | Body | Grantee scopes that cover it |
+|---|---|---|---|
+| Site | `POST sites/{id}/permissions` | `{ roles, grantedToIdentities: [ { application: { id, displayName } } ] }` | `Sites.Selected` |
+| List (library) | `POST sites/{id}/lists/{id}/permissions` | `{ roles, grantedToV2: { application: { id, displayName } } }` | `Sites.Selected`, `Lists.SelectedOperations.Selected` |
+| DriveItem (library or OneDrive folder) | `POST drives/{id}/items/{id}/permissions` | `{ roles, grantedToV2: { application: { id } } }` | the two above, `ListItems.SelectedOperations.Selected`, `Files.SelectedOperations.Selected` |
+
+A managed application that declares none of them gets a Warning; for an appId the configuration does not manage,
+the Warning says the plan cannot confirm consent (use `Compare-M365ApplicationPermission`). Every planned list or
+folder grant also gets a Warning that it breaks inheritance on the target.
 
 Delegated sessions also need a directory role that allows the operation; Graph enforces that, not this table. For
 example, granting admin consent needs Privileged Role Administrator or Cloud Application Administrator, depending on
@@ -220,7 +241,8 @@ replaces an existing folder (`conflictBehavior=fail`), never adopts an applicati
 outside a rollback.
 
 **Error handling.** Every failure is classified with one fixed word (`Authorization`, `NotFound`, `Conflict`,
-`BadRequest`, `Throttled`, `ServiceUnavailable`, `MutationNotAuthorized`, `Unclassified`, …) and mapped to an exit
+`BadRequest`, `Throttled`, `ServiceUnavailable`, `MutationNotAuthorized`, `GrantVerificationFailed`,
+`RevocationNotVerified`, `Unclassified`, …) and mapped to an exit
 code (§2). Reads retry 429, 503 and 504; writes retry only 429, because the request was not processed. Retries are
 bounded (4 attempts, honoring `Retry-After` up to 120 s). A failed apply writes its journal; the consumer shows it
 and offers the rollback plan.
@@ -266,3 +288,26 @@ The consumer:
 
 An upgrade is a new pinned version and hash. Plans and digests do not carry over between tool versions.
 
+## 11. What a grant check proves, and what it does not (1.2)
+
+Three questions are separate, and the toolkit answers only the first:
+
+| Question | Who answers it | Evidence |
+|---|---|---|
+| **Toolkit grant validation.** Was the requested grant created on the intended target, for the intended application, with the intended role, and was it removed again on rollback? | This toolkit | Journal `verification` (`GrantReadBack`, `RevocationReadBack`), plan findings, request audit |
+| **Synchronization validation.** Can the connector, with its own runtime token, enumerate, read, download and track changes (delta) inside the granted folder, and is it refused outside it and for writes? | The consumer (for LiZ: Akole), with the runtime identity | The consumer's runtime probes: before the grant refused, after it allowed, siblings not visible, writes refused |
+| **Employee authorization validation.** Does what the connector synchronizes match what each person is allowed to see? | The consumer, against an administrator's view | A comparison of the effective sharing on the source items with the connector's output |
+
+**Caller-dependent visibility.** The permissions collection of a driveItem is not a complete effective-access list.
+Different callers can see different entries: in sanitized live evidence an app-only listing omitted a sharing link
+that an administrator listing showed. So `permissionSummary` reports only what the calling session could list:
+`visibleTotal`, `byKind` (`application`, `user`, `group`, `siteUser`, `siteGroup`, `link`, `other`), `linksByScope`
+(`anonymous`, `organization`, `users`, `existingAccess`, `other`), `inherited`, and `visibility: "CallerDependent"`.
+It contains no identities, names, IDs, share IDs or URLs, so an administrator run and a runtime-identity run can be
+compared and exchanged. A difference between the two is a finding to investigate, not proof of either view. When
+the listing is refused, `permissionSummary` is null and `notChecked` says why; it is never reported as "no
+permissions".
+
+**Inheritance.** A grant on a list or folder breaks inheritance on that target. Access then reaches the items below
+it, and the target counts toward the list's unique-permission limits. The toolkit does not restore inheritance on
+rollback; it deletes only the permission it created.
