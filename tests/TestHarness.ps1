@@ -1,9 +1,9 @@
 # Offline test harness. Nothing here authenticates or contacts Microsoft 365.
 # Shims make the Graph commands resolvable without importing Microsoft.Graph.Authentication; each throws unless a
 # test mocks it, so a missing mock can never reach a real command.
-function global:Invoke-MgGraphRequest { [CmdletBinding()] param($Method, $Uri, $Body, $ContentType, $OutputType) throw 'Invoke-MgGraphRequest must be mocked by tests.' }
+function global:Invoke-MgGraphRequest { [CmdletBinding()] param($Method, $Uri, $Body, $ContentType, $OutputType) throw "Invoke-MgGraphRequest must be mocked by tests (unmocked: $Method $Uri; body $([bool]$Body), $ContentType, $OutputType)." }
 function global:Get-MgContext { [CmdletBinding()] param() throw 'Get-MgContext must be mocked by tests.' }
-function global:Connect-MgGraph { [CmdletBinding()] param($TenantId, $Scopes, [switch]$NoWelcome) throw 'Connect-MgGraph must not be called by tests.' }
+function global:Connect-MgGraph { [CmdletBinding()] param($TenantId, $Scopes, [switch]$NoWelcome) throw "Connect-MgGraph must not be called by tests (tenant $TenantId, scopes $($Scopes -join ' '), NoWelcome $NoWelcome)." }
 
 # Synthetic identifiers only.
 $global:TkTenant = '11111111-1111-1111-1111-111111111111'
@@ -59,7 +59,7 @@ function global:Invoke-TkFakeGraph {
     throw "UNROUTED $Method $Uri"
 }
 
-function global:Get-TkWrites { @($global:TkGraph.Calls | Where-Object Method -ne 'GET') }
+function global:Get-TkWriteCall { @($global:TkGraph.Calls | Where-Object Method -ne 'GET') }
 
 function global:Get-TkFilter {
     # Regex for a $filter expression as the module escapes it.
@@ -69,7 +69,7 @@ function global:Get-TkFilter {
 
 function global:New-TkId { $global:TkGraph.Counter++; 'id-{0:D4}' -f $global:TkGraph.Counter }
 
-function global:Add-TkBaselineRoutes {
+function global:Add-TkBaselineRouteSet {
     # Organization, the Microsoft Graph resource service principal, and a default 404 for anything unknown under sites/users.
     param([string]$OrganizationId = $global:TkTenant)
     Add-TkRoute -Pattern '^v1\.0/organization' -Response @{ value = @(@{ id = $OrganizationId; displayName = 'Contoso'; verifiedDomains = @(@{ name = 'contoso.onmicrosoft.com'; isDefault = $true; isInitial = $true }) }) }
@@ -80,10 +80,10 @@ function global:Add-TkBaselineRoutes {
             }) }
 }
 
-function global:Add-TkCreateRoutes {
+function global:Add-TkCreateRouteSet {
     # Successful responses for every create the greenfield example needs. IDs are deterministic per test.
-    Add-TkRoute -Method POST -Pattern '^v1\.0/applications$' -Response { param($u, $b) @{ id = 'app-object-1'; appId = 'dddddddd-0000-0000-0000-000000000001'; displayName = $b.displayName } }
-    Add-TkRoute -Method POST -Pattern '^v1\.0/servicePrincipals$' -Response { param($u, $b) @{ id = 'sp-client-1'; appId = $b.appId } }
+    Add-TkRoute -Method POST -Pattern '^v1\.0/applications$' -Response { @{ id = 'app-object-1'; appId = 'dddddddd-0000-0000-0000-000000000001'; displayName = $args[1].displayName } }
+    Add-TkRoute -Method POST -Pattern '^v1\.0/servicePrincipals$' -Response { @{ id = 'sp-client-1'; appId = $args[1].appId } }
     Add-TkRoute -Method POST -Pattern 'appRoleAssignedTo$' -Response { @{ id = (New-TkId) } }
     Add-TkRoute -Method POST -Pattern '^v1\.0/oauth2PermissionGrants$' -Response { @{ id = (New-TkId) } }
     Add-TkRoute -Method POST -Pattern '^v1\.0/groups$' -Response @{ id = 'group-1' }
@@ -92,11 +92,11 @@ function global:Add-TkCreateRoutes {
     Add-TkRoute -Method POST -Pattern '^v1\.0/sites/site-1/lists$' -Response @{ id = 'list-1' }
     Add-TkRoute -Pattern '^v1\.0/sites/site-1/lists/list-1/drive' -Response @{ id = 'drive-1' }
     Add-TkRoute -Method POST -Pattern '/columns$' -Response { @{ id = (New-TkId) } }
-    Add-TkGrantStoreRoutes
+    Add-TkGrantStoreRouteSet
     Add-TkRoute -Method POST -Pattern '/children$' -Response { @{ id = (New-TkId) } }
 }
 
-function global:Add-TkGrantStoreRoutes {
+function global:Add-TkGrantStoreRouteSet {
     # Grants behave like Graph's: a POST is readable at .../permissions/{id} (echoing the application in grantedToV2 and,
     # for site grants, grantedToIdentitiesV2), a PATCH changes its roles and a DELETE makes it 404.
     Add-TkRoute -Method POST -Pattern '/permissions$' -Response {
@@ -120,7 +120,7 @@ function global:Add-TkGrantStoreRoutes {
     Add-TkRoute -Method DELETE -Pattern '/permissions/[^/?]+$' -Response { param($u) $global:TkGraph.Grants.Remove($u); $null }
 }
 
-function global:Add-TkGreenfieldDiscoveryRoutes {
+function global:Add-TkGreenfieldDiscoveryRouteSet {
     # Nothing in the greenfield example exists yet; the OneDrive is provisioned but empty.
     Add-TkRoute -Pattern (Get-TkFilter "tags/any(t:t eq 'm365prov:key:document-connector')") -Response @{ value = @() }
     Add-TkRoute -Pattern (Get-TkFilter "displayName eq 'Contoso Document Connector'") -Response @{ value = @() }
@@ -131,18 +131,19 @@ function global:Add-TkGreenfieldDiscoveryRoutes {
     Add-TkRoute -Pattern '^v1\.0/drives/od-drive-1/root:/' -Status 404
 }
 
-function global:Add-TkBrownfieldRoutes {
+function global:Add-TkBrownfieldRouteSet {
     <#
     The brownfield example's existing application (appId 2222...) and site (finance). Switches shape the state:
     -Converged: already tagged, consented, granted read, and the library exists, so the plan has no changes.
     -ExtraPermission: the application also holds Sites.Read.All, which the configuration does not declare.
     -GrantRole: the role the application currently holds on the site ('' for none).
+    -Tagged / -Consented: only the identity half of the adoption has happened (the state a partial apply leaves).
     #>
-    param([switch]$Converged, [switch]$ExtraPermission, [string]$GrantRole)
+    param([switch]$Converged, [switch]$ExtraPermission, [string]$GrantRole, [switch]$Tagged, [switch]$Consented)
     $appId = '22222222-2222-2222-2222-222222222222'
     $access = @(@{ id = $global:TkRole['Sites.Selected']; type = 'Role' })
     if ($ExtraPermission) { $access += @{ id = $global:TkRole['Sites.Read.All']; type = 'Role' } }
-    $tags = if ($Converged) { @('m365prov:key:existing-reporting-app') } else { @() }
+    $tags = if ($Converged -or $Tagged) { @('m365prov:key:existing-reporting-app') } else { @() }
     Add-TkRoute -Pattern ('^v1\.0/applications\?' + (Get-TkFilter "appId eq '$appId'")) -Response @{ value = @(@{
                 id = 'app-object-2'; appId = $appId; displayName = 'Contoso Reporting'; signInAudience = 'AzureADMyOrg'; tags = $tags
                 requiredResourceAccess = @(@{ resourceAppId = $global:TkGraphAppId; resourceAccess = $access })
@@ -150,7 +151,7 @@ function global:Add-TkBrownfieldRoutes {
                 keyCredentials = @()
             }) }
     Add-TkRoute -Pattern ('^v1\.0/servicePrincipals\?' + (Get-TkFilter "appId eq '$appId'")) -Response @{ value = @(@{ id = 'sp-client-2'; appId = $appId; displayName = 'Contoso Reporting' }) }
-    $assigned = if ($Converged) { @(@{ id = 'ara-1'; resourceId = 'sp-graph'; appRoleId = $global:TkRole['Sites.Selected'] }) } else { @() }
+    $assigned = if ($Converged -or $Consented) { @(@{ id = 'ara-1'; resourceId = 'sp-graph'; appRoleId = $global:TkRole['Sites.Selected'] }) } else { @() }
     Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-client-2/appRoleAssignments' -Response @{ value = $assigned }
     Add-TkRoute -Pattern ('^v1\.0/oauth2PermissionGrants\?' + (Get-TkFilter "clientId eq 'sp-client-2'")) -Response @{ value = @() }
 

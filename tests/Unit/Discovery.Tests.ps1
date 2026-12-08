@@ -6,11 +6,11 @@ BeforeAll {
 Describe 'Read-only discovery, state, export and drift' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
+        Add-TkBaselineRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
     }
-    AfterEach { Get-TkWrites | Should -BeNullOrEmpty -Because 'discovery never writes' }
+    AfterEach { Get-TkWriteCall | Should -BeNullOrEmpty -Because 'discovery never writes' }
 
     It 'describes the session and organization without exposing the token or account' {
         $discovery = Get-M365TenantDiscovery
@@ -22,7 +22,7 @@ Describe 'Read-only discovery, state, export and drift' {
     }
 
     It 'reports an application with consent state and credential metadata only' {
-        Add-TkBrownfieldRoutes -Converged
+        Add-TkBrownfieldRouteSet -Converged
         $state = Get-M365ApplicationState -AppId '22222222-2222-2222-2222-222222222222'
         $state | Should -Not -BeNullOrEmpty
         $json = $state | ConvertTo-Json -Depth 20
@@ -32,7 +32,7 @@ Describe 'Read-only discovery, state, export and drift' {
     }
 
     It 'reports a site with its libraries and Selected grants' {
-        Add-TkBrownfieldRoutes -Converged
+        Add-TkBrownfieldRouteSet -Converged
         $state = Get-M365SiteState -Url 'https://contoso.sharepoint.com/sites/finance'
         $library = @($state.libraries | Where-Object name -eq 'Quarterly Reports')
         $library.Count | Should -Be 1
@@ -42,7 +42,7 @@ Describe 'Read-only discovery, state, export and drift' {
     }
 
     It 'exports adopted state that validates against the schema and re-plans to NoChanges' {
-        Add-TkBrownfieldRoutes -Converged
+        Add-TkBrownfieldRouteSet -Converged
         $out = Join-Path ([IO.Path]::GetTempPath()) ("m365prov-export-{0}.json" -f [guid]::NewGuid().ToString('N'))
         try {
             $null = Export-M365ProvisioningConfiguration -TenantId $global:TkTenant -ApplicationAppId '22222222-2222-2222-2222-222222222222' -SiteUrl 'https://contoso.sharepoint.com/sites/finance' -OutputPath $out
@@ -57,11 +57,11 @@ Describe 'Read-only discovery, state, export and drift' {
 
     It 'detects drift when the tenant differs from the desired state, and none when it matches' {
         $config = Get-TkExamplePath 'brownfield-adoption.example.json'
-        Add-TkBrownfieldRoutes
+        Add-TkBrownfieldRouteSet
         $drift = Test-M365ProvisioningDrift -Path $config
         $drift.driftDetected | Should -BeTrue
         @($drift.missing).Count | Should -BeGreaterThan 0
-        Reset-TkGraph; Add-TkBaselineRoutes; Add-TkBrownfieldRoutes -Converged
+        Reset-TkGraph; Add-TkBaselineRouteSet; Add-TkBrownfieldRouteSet -Converged
         (Test-M365ProvisioningDrift -Path $config).driftDetected | Should -BeFalse
     }
 

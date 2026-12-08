@@ -109,6 +109,10 @@ else and no script does. If anything below would change the tenant, stop instead
 **Roles.** The owner approves the scope, signs in, runs steps 3–6 and keeps the evidence. The toolkit owner-agent
 prepares the scope file and reads the evidence afterwards. It never signs in.
 
+**One batch.** For a prepared engagement, the owner-agent also writes a local, ignored `config/<run>-run.ps1` that runs
+F0 and F2's validation, F3–F6 and the evidence manifest in one window after a single sign-in. It follows exactly the
+steps below; the steps remain the reference.
+
 ### F0. Local checks (no tenant contact)
 
 ```powershell
@@ -126,10 +130,10 @@ these delegated scopes are already granted, by admin consent or by your own user
 | Scope | Needed for | If not already granted |
 |---|---|---|
 | `User.Read` | Sign-in; tenant binding | Do not run |
-| `Application.Read.All` | Applications, service principals, requested versus granted | Leave out; those steps fail (exit 7) |
-| `Directory.Read.All` | Delegated grants, permission names | Leave out; the permission comparison is incomplete |
-| `Sites.Read.All` | Sites, libraries, library folders | Leave out; site steps fail |
-| `Files.Read.All` | Library and OneDrive folders and their permissions | Leave out; folder and OneDrive steps fail |
+| `Application.Read.All` | Applications, service principals, requested versus granted | Not requested; those steps are BLOCKED (exit 7) |
+| `Directory.Read.All` | Delegated grants, permission names | Not requested; the permission comparison is incomplete |
+| `Sites.Read.All` | Sites, libraries, library folders | Not requested; site steps are BLOCKED |
+| `Files.Read.All` | Library and OneDrive folders and their permissions | Not requested; folder and OneDrive steps are BLOCKED |
 
 Do not add `Sites.FullControl.All`. Without it, application grants on sites and libraries are reported as
 `NOT CHECKED`, never as "none". Folder permissions are read with `Files.Read.All`.
@@ -158,14 +162,16 @@ Open a new window so that the token lives only in this process and no cache is w
 pwsh -NoProfile
 Set-Location D:\src\Projects\m365-provisioning-toolkit
 Import-Module Microsoft.Graph.Authentication -RequiredVersion 2.41.2
-Connect-MgGraph -TenantId <tenant-id> -ContextScope Process -NoWelcome `
-    -Scopes User.Read, Application.Read.All, Directory.Read.All, Sites.Read.All, Files.Read.All
+Connect-MgGraph -TenantId <tenant-id> -Scopes User.Read -ContextScope Process -NoWelcome
 ```
 
-Leave out any scope F1 showed as not granted. **If a consent prompt appears, cancel it**, note which scope it asked
-for, and stop: accepting it would create a permission grant. Then check, on screen only:
-`(Get-MgContext).TenantId` is the approved tenant, and `(Get-MgContext).Scopes` lists nothing beyond the requested
-scopes.
+Request only `User.Read`. Asking for a scope that is not yet consented is what raises a consent prompt; the token
+carries the delegated scopes already consented for the client, so the run uses those and nothing more (expected
+behavior of the Microsoft identity platform; the run records which scopes the token held). **If a consent prompt
+appears anyway, cancel it**, note which scope it asked for, and stop: accepting it would create a permission grant.
+Then check, on screen only: `(Get-MgContext).TenantId` is the approved tenant, and compare `(Get-MgContext).Scopes`
+with the F1 table. A missing scope is not requested; the steps that need it come out `BLOCKED`. If the token holds
+write-capable scopes consented earlier, note them: the toolkit still sends GET only, and F5 proves it.
 
 ### F4. Run the validation (same window)
 
@@ -192,7 +198,15 @@ $v = Get-Content .\evidence\b1-<yyyymmdd>\validation.json -Raw | ConvertFrom-Jso
 $v.status; $v.requestAudit.writesSent; $v.requestAudit.writesRefused     # both counts must be 0
 $v.tenantBinding | Format-Table check, status
 $v.steps | Format-Table step, status, classification
+$v.dispositions | Format-Table item, disposition, complete, reason -Wrap
+$v.dispositionCounts
 ```
+
+Read the dispositions this way: `PASS` the item was read and holds (`complete: false` = what this caller could see,
+not a full inventory); `FAIL` a non-authorization error, or a write; `BLOCKED` a missing prerequisite (no approved
+identifiers, wrong binding, refused session), never evidence of absence; `NOT CHECKED` not attempted;
+`UNSUPPORTED` outside the toolkit (synchronization and employee authorization); `INCONCLUSIVE` read, but cannot
+decide (for example a 404 that may mean "not visible").
 
 ### F6. Sign out
 

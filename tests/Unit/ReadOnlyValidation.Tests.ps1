@@ -40,7 +40,7 @@ Describe 'Selected grant request bodies follow the documented shape for each tar
 Describe 'Request audit' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
+        Add-TkBaselineRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -61,13 +61,13 @@ Describe 'Request audit' {
         (Get-M365ProvisioningRequestAudit).writesRefused | Should -Be 1
         (Get-M365ProvisioningRequestAudit).writesSent | Should -Be 0
 
-        Add-TkGreenfieldDiscoveryRoutes
-        Add-TkCreateRoutes
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
         $config = Get-TkExamplePath 'greenfield.example.json'
         $plan = New-M365ProvisioningPlan -Path $config
         $null = Invoke-M365ProvisioningPlan -Path $config -ExpectedPlanDigest $plan.digest -Apply -AllowAdminConsent -AllowPermissionGrant -Confirm:$false
         $audit = Get-M365ProvisioningRequestAudit -Reset
-        $audit.writesSent | Should -Be @(Get-TkWrites).Count
+        $audit.writesSent | Should -Be @(Get-TkWriteCall).Count
         $audit.writesSent | Should -BeGreaterThan 0
         (Get-M365ProvisioningRequestAudit).total | Should -Be 0 -Because '-Reset clears the audit'
     }
@@ -76,15 +76,15 @@ Describe 'Request audit' {
 Describe 'Requested versus granted permissions' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
+        Add-TkBaselineRouteSet
         Add-TkGraphByObjectIdRoute
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
     }
-    AfterEach { Get-TkWrites | Should -BeNullOrEmpty }
+    AfterEach { Get-TkWriteCall | Should -BeNullOrEmpty }
 
     It 'reports a requested application permission without admin consent as RequestedNotGranted' {
-        Add-TkBrownfieldRoutes
+        Add-TkBrownfieldRouteSet
         $result = Compare-M365ApplicationPermission -AppId $script:appId
         $row = @($result.rows | Where-Object permission -eq 'Sites.Selected')
         $row.Count | Should -Be 1
@@ -94,7 +94,7 @@ Describe 'Requested versus granted permissions' {
     }
 
     It 'classifies granted, missing and left-over permissions, and counts per-user grants without user IDs' {
-        Add-TkBrownfieldRoutes -Converged -ExtraPermission
+        Add-TkBrownfieldRouteSet -Converged -ExtraPermission
         # Left over: an assignment of Files.SelectedOperations.Selected and tenant-wide User.Read, neither requested.
         Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-client-2/appRoleAssignments' -Response @{ value = @(
                 @{ id = 'ara-1'; resourceId = 'sp-graph'; appRoleId = $global:TkRole['Sites.Selected'] }
@@ -126,12 +126,12 @@ Describe 'Requested versus granted permissions' {
 Describe 'Approved library folder discovery' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkBrownfieldRoutes -Converged
+        Add-TkBaselineRouteSet
+        Add-TkBrownfieldRouteSet -Converged
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
     }
-    AfterEach { Get-TkWrites | Should -BeNullOrEmpty }
+    AfterEach { Get-TkWriteCall | Should -BeNullOrEmpty }
 
     It 'reports an existing folder with its grants, a missing folder and a missing library' {
         Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/' -Status 404
@@ -204,8 +204,8 @@ Describe 'Invoke-M365ReadOnlyValidation.ps1' {
 param([string]$Scenario, [string]$ScopePath, [string]$OutputDirectory)
 . $env:TK_HARNESS
 Reset-TkGraph
-Add-TkBaselineRoutes
-Add-TkBrownfieldRoutes -Converged
+Add-TkBaselineRouteSet
+Add-TkBrownfieldRouteSet -Converged
 Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-graph\?' -Response @{ id = 'sp-graph'; appId = $global:TkGraphAppId; displayName = 'Microsoft Graph'; appRoles = @(@{ id = $global:TkRole['Sites.Selected']; value = 'Sites.Selected'; allowedMemberTypes = @('Application') }); oauth2PermissionScopes = @() }
 Add-TkRoute -Pattern '^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive' -Response @{ id = 'od-1'; driveType = 'business' }
 Add-TkRoute -Pattern '^v1\.0/drives/(od-1|drive-qr)/root:/' -Status 404
@@ -256,6 +256,24 @@ exit $code
         foreach ($file in 'validation.json', 'export.json', 'plan.json', 'requests.json') { Join-Path $r.Out $file | Should -Exist }
         $r.Record.requestAudit.total | Should -Be @($r.Calls).Count -Because 'the audit accounts for every request the transport sent'
         (Get-ChildItem $r.Out -File | Get-Content -Raw) -join "`n" | Should -Not -Match ([regex]::Escape($global:TkDecoy))
+        $allowed = 'PASS', 'FAIL', 'BLOCKED', 'NOT CHECKED', 'UNSUPPORTED', 'INCONCLUSIVE'
+        @($r.Record.dispositions | Where-Object { $_.disposition -notin $allowed }) | Should -BeNullOrEmpty
+        $r.Record.dispositionCounts.FAIL | Should -Be 0
+        ($r.Record.dispositions | Where-Object item -eq 'NoRemoteMutation').disposition | Should -Be 'PASS'
+        @($r.Record.dispositions | Where-Object disposition -eq 'UNSUPPORTED' | ForEach-Object { $_.item }) | Should -Contain 'SynchronizationValidation'
+        @($r.Record.dispositions | Where-Object { $_.item -eq 'PermissionListing' -and $_.disposition -eq 'PASS' -and $_.complete -ne $false }) | Should -BeNullOrEmpty
+    }
+
+    It 'marks categories without approved identifiers as BLOCKED instead of skipping them silently' {
+        $scope = New-Scope
+        $scope.sites = @()
+        $scope.applications = @()
+        $r = Invoke-Runner -Scope $scope
+        $r.ExitCode | Should -Be 0
+        ($r.Record.dispositions | Where-Object item -eq 'SiteState').disposition | Should -Be 'BLOCKED'
+        ($r.Record.dispositions | Where-Object item -eq 'ApplicationState').disposition | Should -Be 'BLOCKED'
+        ($r.Record.dispositions | Where-Object item -eq 'ChangePlan').disposition | Should -Be 'BLOCKED'
+        @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
     }
 
     It 'stops after the binding check when the session belongs to another tenant' {
@@ -264,6 +282,7 @@ exit $code
         $r.Record.status | Should -Be 'PreconditionFailed'
         @($r.Record.steps) | Should -BeNullOrEmpty
         @($r.Calls | Where-Object { $_.uri -notmatch '^v1\.0/organization' }) | Should -BeNullOrEmpty -Because 'nothing but the organization is read before binding passes'
+        ($r.Record.dispositions | Where-Object item -eq 'ApprovedScope').disposition | Should -Be 'BLOCKED'
     }
 
     It 'rejects a scope without an owner approval record (exit 2) and contacts nothing' {
@@ -293,6 +312,7 @@ exit $code
         $site.classification | Should -Be 'Authorization'
         ($r.Record.steps | Where-Object step -eq 'PermissionComparison').status | Should -Be 'Succeeded'
         $r.Record.requestAudit.writesSent | Should -Be 0
+        ($r.Record.dispositions | Where-Object item -eq 'SiteState').disposition | Should -Be 'BLOCKED' -Because 'a refused read is never reported as absent or empty'
     }
 }
 

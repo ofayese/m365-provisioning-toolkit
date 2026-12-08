@@ -26,9 +26,9 @@ Describe 'Post-grant and revocation verification' {
     }
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
-        Add-TkCreateRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -85,7 +85,7 @@ Describe 'Post-grant and revocation verification' {
     It 'confirms a rolled-back grant is gone' {
         (Invoke-TkApply).status | Should -Be 'Succeeded'
         Add-TkRoute -Method DELETE -Pattern '.' -Response $null
-        Add-TkGrantStoreRoutes
+        Add-TkGrantStoreRouteSet
         Add-TkRoute -Pattern '/items/id-\d{4}/children\?' -Response @{ value = @() }
         $rollback = Get-M365ProvisioningRollbackPlan -JournalPath $script:journalPath
         $result = Invoke-M365ProvisioningRollback -SourceJournalPath $script:journalPath -ExpectedRollbackDigest $rollback.digest -Apply -AllowDestructive -Confirm:$false
@@ -111,8 +111,8 @@ Describe 'Post-grant and revocation verification' {
 Describe 'Pre-grant checks in the plan' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
     }
@@ -122,7 +122,7 @@ Describe 'Pre-grant checks in the plan' {
         $warnings = @($plan.findings | Where-Object kind -eq 'Warning')
         @($warnings | Where-Object message -match 'breaks permission inheritance').Count | Should -Be 2
         @($warnings | Where-Object message -match 'declares no application permission') | Should -BeNullOrEmpty
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'warns when the grantee declares no Selected permission that covers the target level' {

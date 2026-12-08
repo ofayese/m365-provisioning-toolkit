@@ -7,7 +7,7 @@ from the module's request audit, that no write was sent.
 
 .DESCRIPTION
 This script never signs in. The operator signs in first with Connect-MgGraph in the same PowerShell session,
-using read-only delegated scopes (docs/b1-tenant-validation.md lists the exact command).
+using read-only delegated scopes (docs/runbooks.md section F lists the exact commands).
 
 Order of work:
   1. Validate -ScopePath against schemas/m365-provisioning.validation-scope.v1.schema.json.
@@ -19,6 +19,8 @@ Order of work:
   6. Unless exportAndPlan is false: export the approved applications and sites as an adoption configuration, and
      plan it. Planning is read-only; its actions are what an apply would do, and nothing is applied here.
   7. Request audit: writesSent and writesRefused must both be 0.
+  8. Dispositions: one row per item (PASS, FAIL, BLOCKED, NOT CHECKED, UNSUPPORTED, INCONCLUSIVE) with the reason,
+     and their counts. A refused read is BLOCKED and a 404 is INCONCLUSIVE; neither is reported as "none".
 
 Each step is recorded; one failed read does not stop the others. Output, all under -OutputDirectory:
   validation.json   the run record (kind 'readOnlyValidation'), also written to stdout unless -Quiet
@@ -50,7 +52,8 @@ $record = [ordered]@{
     schemaVersion = '1.0'; kind = 'readOnlyValidation'; tool = 'M365.Provisioning'; toolVersion = $null
     correlationId = $correlationId; status = 'UnexpectedError'; exitCode = 1; message = $null
     startedUtc = $started.ToString('o'); completedUtc = $null
-    scope = $null; tenantBinding = @(); session = $null; steps = $steps; requestAudit = $null; files = [ordered]@{}
+    scope = $null; tenantBinding = @(); session = $null; steps = $steps; requestAudit = $null
+    dispositions = @(); dispositionCounts = $null; files = [ordered]@{}
 }
 
 function Write-ValidationRecord {
@@ -61,6 +64,71 @@ function Write-ValidationRecord {
         Set-Content -LiteralPath (Join-Path $Directory 'validation.json') -Value $json -Encoding utf8
     }
     if (-not $NoOutput) { $json }
+}
+
+function Get-ValidationDisposition {
+    <#
+    One row per validated item: PASS, FAIL, BLOCKED, NOT CHECKED, UNSUPPORTED or INCONCLUSIVE, with the reason.
+    A refused read is BLOCKED, never "none"; a 404 is INCONCLUSIVE, never proof of absence; a permission listing is
+    PASS only as "what this caller could see" (complete = $false).
+    #>
+    param([Parameter(Mandatory)][Collections.IDictionary]$Record, $Scope)
+    $rows = [Collections.Generic.List[object]]::new()
+    $add = { param($Item, $Target, $Disposition, $Reason, $Complete) $rows.Add([pscustomobject][ordered]@{ item = $Item; target = $Target; disposition = $Disposition; reason = $Reason; complete = $Complete }) }
+    $permissionRow = {
+        param($Target, $State)
+        if ($State.permissionSummary) { & $add 'PermissionListing' $Target 'PASS' 'Listed as visible to this session; caller-dependent, not an effective-access inventory.' $false }
+        elseif ($State.notChecked) { & $add 'PermissionListing' $Target 'NOT CHECKED' "$($State.notChecked)" $null }
+    }
+    foreach ($check in @($Record.tenantBinding)) { & $add 'TenantBinding' "$($check.check)" "$($check.status)" "$($check.message)" $null }
+    $bound = $Record.tenantBinding -and -not @($Record.tenantBinding | Where-Object { $_.status -in 'FAIL', 'NOT CHECKED' }).Count
+    if (-not $bound) {
+        & $add 'ApprovedScope' 'all' 'BLOCKED' 'Tenant binding did not pass, so nothing in the scope was read.' $null
+    }
+    else {
+        foreach ($pair in @(@{ Name = 'applications'; Item = 'ApplicationState' }, @{ Name = 'sites'; Item = 'SiteState' }, @{ Name = 'oneDrive'; Item = 'OneDriveState' })) {
+            if (-not @($Scope.($pair.Name) | Where-Object { $_ }).Count) { & $add $pair.Item '(none approved)' 'BLOCKED' "The scope lists no approved $($pair.Name); the identifiers are missing." $null }
+        }
+        foreach ($step in @($Record.steps)) {
+            if ($step.status -eq 'Failed') {
+                if ($step.classification -eq 'Authorization') { & $add $step.step $step.target 'BLOCKED' 'Refused for this session (missing scope or rights). Not evidence of absence.' $null }
+                else { & $add $step.step $step.target 'FAIL' "$($step.classification) $($step.message)".Trim() $null }
+                continue
+            }
+            if ($step.status -eq 'NotFound') { & $add $step.step $step.target 'INCONCLUSIVE' 'Not found by this session. Not proof of absence.' $null; continue }
+            $result = $step.result
+            switch ($step.step) {
+                'SiteState' {
+                    & $add 'SiteState' $step.target 'PASS' 'Site, libraries and columns read.' $null
+                    if ($null -eq $result.applicationGrants) { & $add 'SiteApplicationGrants' $step.target 'NOT CHECKED' 'Needs Sites.FullControl.All, which this run does not request.' $null }
+                    $unread = @($result.libraries | Where-Object { $null -eq $_.applicationGrants }).Count
+                    if ($unread) { & $add 'LibraryApplicationGrants' $step.target 'NOT CHECKED' "$unread library grant listing(s) not readable by this session." $null }
+                    foreach ($folder in @($result.folders)) {
+                        $target = "$($step.target) :: $($folder.library)/$($folder.path)"
+                        if (-not $folder.libraryExists) { & $add 'LibraryFolder' $target 'INCONCLUSIVE' 'Library not visible to this session.' $null }
+                        elseif (-not $folder.exists) { & $add 'LibraryFolder' $target 'INCONCLUSIVE' 'Folder not found by this session.' $null }
+                        else { & $add 'LibraryFolder' $target 'PASS' 'Folder read.' $null; & $permissionRow $target $folder }
+                    }
+                }
+                'OneDriveState' {
+                    if (-not $result.provisioned) { & $add 'OneDriveState' $step.target 'INCONCLUSIVE' "$($result.note)" $null }
+                    elseif ($step.target -match ':/' -and -not $result.folder) { & $add 'OneDriveFolder' $step.target 'INCONCLUSIVE' 'Folder not found by this session.' $null }
+                    elseif ($result.folder) { & $add 'OneDriveFolder' $step.target 'PASS' 'Folder read.' $null; & $permissionRow $step.target $result.folder }
+                    else { & $add 'OneDriveState' $step.target 'PASS' 'OneDrive metadata read; no document was listed.' $null }
+                }
+                default { & $add $step.step $step.target 'PASS' 'Read completed.' $null }
+            }
+        }
+        if ($Scope.exportAndPlan -eq $false) { & $add 'ChangePlan' 'export.json' 'NOT CHECKED' 'exportAndPlan is false in the scope.' $null }
+        elseif (-not (@($Scope.applications).Count + @($Scope.sites).Count)) { & $add 'ChangePlan' 'export.json' 'BLOCKED' 'No approved application or site to export and plan.' $null }
+    }
+    & $add 'SynchronizationValidation' 'consumer' 'UNSUPPORTED' 'Owned by the consumer with its runtime identity (contract section 11).' $null
+    & $add 'EmployeeAuthorizationValidation' 'consumer' 'UNSUPPORTED' 'Owned by the consumer against an administrator view (contract section 11).' $null
+    if ($Record.requestAudit) {
+        $clean = -not $Record.requestAudit.writesSent -and -not $Record.requestAudit.writesRefused
+        & $add 'NoRemoteMutation' 'request audit' $(if ($clean) { 'PASS' } else { 'FAIL' }) "Requests by method: $(($Record.requestAudit.byMethod | ConvertTo-Json -Compress)); writes sent $($Record.requestAudit.writesSent), refused $($Record.requestAudit.writesRefused)." $null
+    }
+    , $rows.ToArray()
 }
 
 function Invoke-ValidationStep {
@@ -179,6 +247,13 @@ if (Get-Command Get-M365ProvisioningRequestAudit -ErrorAction SilentlyContinue) 
         $record.status = 'MutationDetected'; $record.exitCode = 1
         $record.message = "Read-only run sent $($audit.writesSent) and attempted $($audit.writesRefused) write(s). Treat as an incident."
     }
+}
+
+if ($record.scope) {
+    $record.dispositions = Get-ValidationDisposition -Record $record -Scope $scope
+    $counts = [ordered]@{}
+    foreach ($name in 'PASS', 'FAIL', 'BLOCKED', 'NOT CHECKED', 'UNSUPPORTED', 'INCONCLUSIVE') { $counts[$name] = @($record.dispositions | Where-Object disposition -eq $name).Count }
+    $record.dispositionCounts = $counts
 }
 
 Write-ValidationRecord -Record $record -Directory $OutputDirectory -NoOutput:$Quiet

@@ -7,9 +7,9 @@ BeforeAll {
 Describe 'Apply authorization' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
-        Add-TkCreateRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -23,7 +23,7 @@ Describe 'Apply authorization' {
         $result = Invoke-M365ProvisioningPlan @p
         $result.status | Should -Be 'AuthorizationRequired'
         $result.reasons -join ' ' | Should -Match 'ApplyNotRequested'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'refuses a stale approval when the tenant changed after the plan was reviewed' {
@@ -32,7 +32,7 @@ Describe 'Apply authorization' {
         $result = Invoke-M365ProvisioningPlan @script:full -Apply
         $result.status | Should -Be 'AuthorizationRequired'
         $result.reasons[0] | Should -Match '^StalePlan'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'requires <Switch> for <Tier> actions' -ForEach @(
@@ -43,7 +43,7 @@ Describe 'Apply authorization' {
         $result = Invoke-M365ProvisioningPlan @p -Apply
         $result.status | Should -Be 'AuthorizationRequired'
         $result.reasons -join ' ' | Should -Match "-$Switch"
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'previews with -WhatIf and sends no write' {
@@ -53,7 +53,7 @@ Describe 'Apply authorization' {
             $result = Invoke-M365ProvisioningPlan @p -WhatIf -JournalPath $journal
             $result.status | Should -Be 'WhatIf'
             @($result.entries.status | Sort-Object -Unique) | Should -Be 'WhatIf'
-            Get-TkWrites | Should -BeNullOrEmpty
+            Get-TkWriteCall | Should -BeNullOrEmpty
             (Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json).status | Should -Be 'WhatIf'
         }
         finally { Remove-Item -LiteralPath $journal -ErrorAction SilentlyContinue }
@@ -64,7 +64,7 @@ Describe 'Apply authorization' {
         $result = Invoke-M365ProvisioningPlan @script:full -Apply
         $result.status | Should -Be 'PreconditionFailed'
         @($result.checks | Where-Object status -eq 'FAIL').Count | Should -BeGreaterThan 0
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'treats an unreadable scope list (app-only session) as NOT CHECKED and fails closed' {
@@ -72,7 +72,7 @@ Describe 'Apply authorization' {
         $result = Invoke-M365ProvisioningPlan @script:full -Apply
         $result.status | Should -Be 'PreconditionFailed'
         @($result.checks | Where-Object status -eq 'NOT CHECKED').Count | Should -BeGreaterThan 0
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'stops at the first failure, marks the rest NotRun and reports PartiallyApplied' {
@@ -99,7 +99,7 @@ Describe 'Apply authorization' {
             $result = Invoke-M365ProvisioningPlan -Path $path -ExpectedPlanDigest $plan.digest -Apply -AllowAdminConsent -AllowPermissionGrant -Confirm:$false
             $result.status | Should -Be 'AuthorizationRequired'
             $result.reasons -join ' ' | Should -Match '-AllowBeta'
-            Get-TkWrites | Should -BeNullOrEmpty
+            Get-TkWriteCall | Should -BeNullOrEmpty
         }
         finally { Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue }
     }
@@ -113,11 +113,11 @@ Describe 'Tenant binding and the write gate' {
     }
 
     It 'refuses to plan against a different tenant than the configuration names' {
-        Add-TkBaselineRoutes -OrganizationId $global:TkOtherTenant
+        Add-TkBaselineRouteSet -OrganizationId $global:TkOtherTenant
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext -TenantId $global:TkOtherTenant }
         $err = { New-M365ProvisioningPlan -Path (Get-TkExamplePath 'greenfield.example.json') } | Should -Throw -PassThru
         $err.Exception.Data['Classification'] | Should -Be 'PreconditionFailed'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'reports NotConnected when there is no Graph session' {
@@ -127,7 +127,7 @@ Describe 'Tenant binding and the write gate' {
     }
 
     It 'passes binding for the expected tenant and verified domain' {
-        Add-TkBaselineRoutes
+        Add-TkBaselineRouteSet
         $checks = @(Test-M365TenantBinding -ExpectedTenantId $global:TkTenant -VerifiedDomain 'contoso.onmicrosoft.com')
         @($checks | Where-Object status -eq 'FAIL') | Should -BeNullOrEmpty
     }
@@ -136,15 +136,22 @@ Describe 'Tenant binding and the write gate' {
         $method = $_
         InModuleScope M365.Provisioning -Parameters @{ Method = $method } {
             param($Method)
-            $err = { Invoke-M365TkGraphRequest -Method $Method -Uri 'v1.0/applications' -Body @{} } | Should -Throw -PassThru
+            $err = $null
+            try { $null = Invoke-M365TkGraphRequest -Method $Method -Uri 'v1.0/applications' -Body @{} } catch { $err = $_ }
+            $err | Should -Not -BeNullOrEmpty -Because 'a write outside an authorized apply must throw'
             $err.Exception.Data['Classification'] | Should -Be 'MutationNotAuthorized'
         }
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'rejects absolute URIs and unresolved references before sending' -ForEach @('https://graph.microsoft.com/v1.0/me', 'v1.0/sites/{{site|x|id}}', 'v2.0/me') {
         $uri = $_
-        InModuleScope M365.Provisioning -Parameters @{ U = $uri } { param($U) { Invoke-M365TkGraphRequest -Uri $U } | Should -Throw }
+        InModuleScope M365.Provisioning -Parameters @{ Target = $uri } {
+            param($Target)
+            $err = $null
+            try { $null = Invoke-M365TkGraphRequest -Uri $Target } catch { $err = $_ }
+            $err | Should -Not -BeNullOrEmpty -Because 'the URI must be rejected'
+        }
         $global:TkGraph.Calls.Count | Should -Be 0
     }
 
@@ -167,8 +174,8 @@ Describe 'Tenant binding and the write gate' {
 Describe 'Grant upgrade' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkBrownfieldRoutes -Converged
+        Add-TkBaselineRouteSet
+        Add-TkBrownfieldRouteSet -Converged
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
     }

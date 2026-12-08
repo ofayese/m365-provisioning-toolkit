@@ -3,6 +3,26 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
+## 0.4.0 — unreleased (local branch `feature/foundation`)
+
+Integration contract 1.3 (additive). Every schema is unchanged. 0.3.0 remains the package handed to Akole; 0.4.0 is
+not packaged for handoff without the owner's approval.
+
+### Added
+- **Validation dispositions.** The `readOnlyValidation` record gains `dispositions[]` and `dispositionCounts`: one row
+  per validated item with `PASS`, `FAIL`, `BLOCKED`, `NOT CHECKED`, `UNSUPPORTED` or `INCONCLUSIVE`, a reason and
+  `complete`. A refused read is `BLOCKED`, a 404 `INCONCLUSIVE`, a permission listing `PASS` with `complete: false`;
+  an approved-scope category with no identifiers is `BLOCKED` instead of being skipped silently. Synchronization and
+  employee authorization validation are listed as `UNSUPPORTED` (contract §11).
+- Tests for recovery after a partial apply: the old approval is refused as stale, a fresh plan contains only the
+  remaining actions, and re-applying it completes them (with the grant read back as `Verified`) without repeating
+  succeeded identity changes.
+
+### Changed
+- Test harness: helper names are singular (`Add-Tk…RouteSet`, `Get-TkWriteCall`), Graph shims name the unmocked call
+  in their error, and two tests assert errors without nested script blocks. Accepted analyzer findings fell from 94
+  to 76; the rest are `PSAvoidGlobalVars` in tests, which the fake Graph needs because mocks run in module scope.
+
 ## 0.3.0 — unreleased (local branch `feature/foundation`)
 
 Integration contract 1.2 (additive). Configuration schema 1.0 and envelope schema 1.0 are unchanged. The

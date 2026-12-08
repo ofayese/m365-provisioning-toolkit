@@ -1,10 +1,10 @@
-# Integration contract — M365.Provisioning 0.3.0
+# Integration contract — M365.Provisioning 0.4.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **1.2** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
+Contract version: **1.3** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
 the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
 `rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
 consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
@@ -61,7 +61,7 @@ The script never signs in on its own. The caller either:
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.3.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.4.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -128,6 +128,28 @@ deleting a site created through `POST /sites`.
 
 **Drift** (`kind: "drift"`) has `driftDetected`, `missing[]` (actions a plan would take), `differing[]` (Drift
 findings) and `plan`.
+
+**Read-only validation record** (`kind: "readOnlyValidation"`, written by `scripts/Invoke-M365ReadOnlyValidation.ps1`
+as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, `toolVersion`, `correlationId`,
+`status`, `exitCode`, `message`, `startedUtc`, `completedUtc`, `scope` (the approved scope as read),
+`tenantBinding[]`, `session`, `steps[]` (`step`, `target`, `status`, `classification`, `message`, `result`),
+`requestAudit` (`total`, `byMethod`, `writesSent`, `writesRefused`, `truncated`), `files`, and (1.3) `dispositions[]` and
+`dispositionCounts`. An invalid scope (exit 2) writes no record.
+- Each disposition (1.3) is `{ item, target, disposition, reason, complete }`. `disposition` is one of:
+
+  | Value | Meaning |
+  |---|---|
+  | `PASS` | The item was read and the check holds. `complete: false` marks a caller-dependent or partial view (for example a folder's permission listing) that must not be read as a full inventory |
+  | `FAIL` | The read failed for a reason other than authorization, or a write was sent or refused (`NoRemoteMutation`) |
+  | `BLOCKED` | A prerequisite is missing: the scope names no approved identifiers for the category, the binding did not pass, or the session was refused (`Authorization`). Never evidence of absence |
+  | `NOT CHECKED` | Not attempted in this run (for example application grants on a site without `Sites.FullControl.All`, or planning not requested) |
+  | `UNSUPPORTED` | Outside the toolkit by design: `SynchronizationValidation` and `EmployeeAuthorizationValidation` (§11) |
+  | `INCONCLUSIVE` | Read, but the result cannot decide the question (a 404 that may mean "not visible to this caller", an unprovisioned or invisible OneDrive) |
+
+- An empty or failed inventory is never reported as an empty one: a refused listing is `BLOCKED` or `NOT CHECKED`,
+  and a readable listing is `PASS` with `complete: false`.
+- `NoRemoteMutation` is `PASS` only when `writesSent` and `writesRefused` are both 0; `requests.json` lists every
+  request with its method and path (no query string).
 
 ## 5. Module functions
 

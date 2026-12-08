@@ -6,9 +6,9 @@ BeforeAll {
 Describe 'Rollback from an apply journal' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
-        Add-TkCreateRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -20,7 +20,7 @@ Describe 'Rollback from an apply journal' {
         $applied.status | Should -Be 'Succeeded'
         $global:TkGraph.Calls.Clear()
         Add-TkRoute -Method DELETE -Pattern '.' -Response $null
-        Add-TkGrantStoreRoutes
+        Add-TkGrantStoreRouteSet
         Add-TkRoute -Pattern '/items/id-\d{4}/children\?' -Response @{ value = @() }
     }
     AfterEach { Remove-Item -LiteralPath $script:journalPath, $script:rollbackJournal -ErrorAction SilentlyContinue }
@@ -45,14 +45,14 @@ Describe 'Rollback from an apply journal' {
         $result.reasons -join ' ' | Should -Match 'AllowDestructive'
         $stale = Invoke-M365ProvisioningRollback -SourceJournalPath $script:journalPath -ExpectedRollbackDigest ('0' * 64) -Apply -AllowDestructive -Confirm:$false
         $stale.status | Should -Be 'AuthorizationRequired'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'deletes what the apply created, newest first, once authorized' {
         $rollback = Get-M365ProvisioningRollbackPlan -JournalPath $script:journalPath
         $result = Invoke-M365ProvisioningRollback -SourceJournalPath $script:journalPath -ExpectedRollbackDigest $rollback.digest -Apply -AllowDestructive -JournalPath $script:rollbackJournal -Confirm:$false
         $result.status | Should -Be 'Succeeded'
-        $deletes = @(Get-TkWrites)
+        $deletes = @(Get-TkWriteCall)
         $deletes.Count | Should -Be @($rollback.actions).Count
         $deletes[-1].Uri | Should -Be 'v1.0/applications/app-object-1'
         (Get-Content -LiteralPath $script:rollbackJournal -Raw | ConvertFrom-Json).kind | Should -Be 'rollbackJournal'
@@ -66,17 +66,17 @@ Describe 'Rollback from an apply journal' {
         $blocked = @($result.entries | Where-Object status -eq 'Blocked')
         $blocked.Count | Should -Be 1
         $blocked[0].classification | Should -Be 'FolderNotEmpty'
-        @(Get-TkWrites | Where-Object Uri -match '/items/') | Where-Object Uri -notmatch '/permissions/' | Should -BeNullOrEmpty
+        @(Get-TkWriteCall | Where-Object Uri -match '/items/') | Where-Object Uri -notmatch '/permissions/' | Should -BeNullOrEmpty
     }
 
     It 'refuses to roll back in a different tenant than the journal recorded' {
         Reset-TkGraph
-        Add-TkBaselineRoutes -OrganizationId $global:TkOtherTenant
+        Add-TkBaselineRouteSet -OrganizationId $global:TkOtherTenant
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext -TenantId $global:TkOtherTenant }
         $rollback = Get-M365ProvisioningRollbackPlan -JournalPath $script:journalPath
         $result = Invoke-M365ProvisioningRollback -SourceJournalPath $script:journalPath -ExpectedRollbackDigest $rollback.digest -Apply -AllowDestructive -Confirm:$false
         $result.status | Should -Be 'PreconditionFailed'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'rejects input that is not an apply journal' {

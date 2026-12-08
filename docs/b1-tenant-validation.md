@@ -1,4 +1,4 @@
-# Stage report — B1 controlled tenant validation (preparation), 0.2.0 and 0.3.0
+# Stage report — B1 controlled tenant validation (preparation), 0.2.0 to 0.4.0
 
 For the toolkit owner and the Akole integration owner. This is the one report for this stage, updated in place.
 Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
@@ -12,6 +12,10 @@ Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run 
   `21f22de38318c4866ae5eab9981abeb4637aee10d4c1e95ba23512ba8ebb18c8`. The owner accepted it for isolated integration
   testing only, not for operational mutations. Akole supplied sanitized live evidence of a manual OneDrive folder
   grant (§7.1). The owner chose tenant option B (§4).
+- Before 0.4.0: 0.3.0 committed locally at `11b6e0d`; package `M365.Provisioning-0.3.0.zip`, SHA-256
+  `18682bb65f849e72f5f67a5dc63205203d6b5244acbe847004f41e738dd2e516`, contract 1.2. The owner accepted it as the
+  current local development candidate, superseding 0.2.0 for the Akole handoff. It is not live-validated and not
+  production-ready.
 
 ## 2. Objective and scope
 
@@ -49,6 +53,15 @@ environment was not read or touched.
 | 14 | Contract §11 separates toolkit grant validation from synchronization validation and employee authorization validation | Keeps the toolkit from claiming what only the connector and an access review can prove |
 | 15 | Option B scope file `config/b1-scope.json` (local, fails closed) and **one** authentication and validation procedure (runbook F). The validation-scope schema now requires an approval `reference` for `OperationalReadOnly` | Ready for the owner's sign-in |
 
+**0.4.0 (local; 0.3.0 stays the Akole handoff package):**
+
+| # | Change | Why it matters |
+|---|---|---|
+| 16 | The validation record gains per-item `dispositions` (PASS, FAIL, BLOCKED, NOT CHECKED, UNSUPPORTED, INCONCLUSIVE) with reasons and `complete` (contract 1.3) | The run's outcome is decided by the toolkit, not by reading raw steps. A refused or missing inventory can no longer be read as an empty one |
+| 17 | Option B scope file completed with every verified value; the categories still without identifiers are `BLOCKED` in the run rather than skipped | A partial run is possible now, and its gaps are explicit |
+| 18 | One copy-ready local procedure `config/b1-run.ps1` (ignored): local checks, scope validation, one tenant-bound process-scoped sign-in requesting only `User.Read`, consent read from the token, the batch, sign-out in every case, zero-write verification, evidence manifest with SHA-256, sanitized summary | Implements runbook F as one batch; asks for no consent by construction |
+| 19 | Recovery tests after a partial apply; harness and analyzer cleanup (94 → 76 accepted findings, all `PSAvoidGlobalVars`) | Partial-failure recovery is TESTED: stale approval refused, re-plan only what is left, complete it |
+
 ## 4. Tenant and administrative identity — DECIDED: Option B (owner, 2026-12-08)
 
 **Owner decision (recorded, active):** restricted read-only validation against the identified operational tenant
@@ -60,13 +73,19 @@ test environment; nothing in §6 may run there.
 | A | A dedicated test tenant | Read-only B1 and all of §6 (mutations) | Not chosen for B1. Still the only allowed home for §6; no tenant identified (`NOT_ESTABLISHED`) |
 | **B** | The operational tenant, **read-only**, limited to the approved resources in `config/b1-scope.json` | B1 discovery only; never §6 | **Chosen** |
 
-**What the owner still provides** (in `config/b1-scope.json`, prepared with placeholders that fail validation):
+**Scope file status (0.4.0).** `config/b1-scope.json` (ignored by Git) validates against the schema. It holds the
+tenant ID and the initial verified domain, the approval record (`OperationalReadOnly`, reference to the Option B
+directive), and the intended administrative account's own OneDrive as the one OneDrive target. Values are kept out
+of this report. Still missing, because no approved evidence holds them and none may be invented:
 
-1. Tenant ID and one verified domain. `environment` is already `OperationalReadOnly` and `reference` names this decision.
-2. The approved applications, sites, library folders and OneDrive folders. Nothing else is read.
-3. The administrative account that will sign in. Least privilege for B1: **Global Reader** covers the Entra reads.
-   SharePoint and OneDrive reads are limited to what that account can itself access. To see application grants on
-   a site, the account also needs access to that site (site collection administrator or SharePoint Administrator).
+1. Client IDs (appId) of the four LiZ registrations: API, Web Authentication, SharePoint Sync, OneDrive Sync.
+2. The approved LiZ SharePoint site URL, the document library display name, and the knowledge folder paths in it.
+3. The path of the LiZ Enterprise Knowledge folder (and any approved descendants) relative to the OneDrive root.
+4. Optional: the exact approval time and the approver's name (the record says the time was not recorded).
+
+Items 1–3 are non-secret and held by Akole. Until they arrive, those categories come out `BLOCKED` with the reason
+"the identifiers are missing". The signing-in account needs, at least, **Global Reader** for the Entra reads, and
+access to the approved site to see its libraries; application grants on sites stay `NOT CHECKED` (§5.1).
 
 ## 5. Read-only validation plan
 
@@ -92,10 +111,11 @@ The one authentication and validation procedure is `docs/runbooks.md` section F 
 in the browser, F2 completing the scope, F3 owner sign-in with MFA, F4 run, F5 checks, F6 sign-out, F7 hand-back).
 It is not repeated here.
 
-`config/b1-scope.json` is prepared for Option B. Git ignores it. Every value the agent cannot know (tenant ID, domain,
-approver, time, resources) is a `REPLACE` placeholder that fails the schema, so a run before the owner completes it
-exits 2 and contacts nothing. That was TESTED: placeholder scope → `InvalidScope`, exit 2, 0 requests, no files
-written. The `config/` directory was created inside the project, at the location the project's `.gitignore` and
+`config/b1-scope.json` is prepared for Option B and Git ignores it. It is now complete except for the values listed in
+§4, and validates. An earlier placeholder version was TESTED to fail closed (exit 2, 0 requests, no files). The
+copy-ready batch is `config/b1-run.ps1` (also ignored; it names the tenant). It was rehearsed against the fake Graph
+with a synthetic tenant: exit 0, 3 GET requests, 0 writes, dispositions PASS 5, BLOCKED 3 (applications, site, plan:
+no identifiers), UNSUPPORTED 2. It requires a clean, committed working tree. The `config/` directory was created inside the project, at the location the project's `.gitignore` and
 runbooks already designate; no new workspace root was created.
 
 ### 5.3 What can create or modify anything
@@ -128,18 +148,29 @@ The plan in `plan.json` lists what an apply *would* do. For an adopted applicati
 
 ### 5.5 Results
 
-**NOT RUN. Status BLOCKED** on the owner only. The tenant decision is made (§4, option B). Still missing: (1) the
-approved values in `config/b1-scope.json` (runbook F2) and (2) the owner's interactive sign-in with MFA (F3).
-Smallest resolving action: runbook F, then tell the agent the evidence folder name (F7). Every toolkit result in
+**NOT RUN.** A partial run is unblocked: the owner can run `config/b1-run.ps1` now. It covers tenant binding,
+session, consent from the token, the OneDrive of the signing-in account (metadata only; the knowledge folder path is
+missing) and the zero-write proof. The LiZ applications, site, library, folders and the plan stay `BLOCKED` until Akole
+supplies the §4 identifiers. Smallest resolving actions: Akole sends items 1–3 of §4 (the agent adds them and
+re-validates), then the owner runs the procedure and names the evidence folder. Every toolkit result in
 this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
 
-## 6. Isolated mutation test plan (prepared, not approved, not run)
+## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
 
-Preconditions: tenant option A only (the operational tenant chosen for B1 is excluded from every step here); B1 passed there; an operator with Cloud Application Administrator (or
-Privileged Role Administrator for the consent cases) and SharePoint Administrator; one test user with a provisioned
-OneDrive. Every resource name starts with `zz-m365prov-test-<yyyymmdd>-`, so every test resource is identifiable and
-nothing operational can match. Each step is its own plan → digest → approval → apply → `Drift` (exit 0) → rerun
-`Plan` (`NoChanges`). The final step rolls everything back from the journals.
+This is the one consolidated proposal. Executing any part of it needs a separate owner approval that names the
+tenant, the operator and the candidate commit and package digest; a changed candidate invalidates the approval.
+
+**Environment.** A non-operational tenant only (option A). The Option B tenant and every existing LiZ application,
+site, library, permission and credential are excluded from every step. No such tenant is identified yet
+(`NOT_ESTABLISHED`). Required there: an operator with Cloud Application Administrator, Privileged Role Administrator
+for T5 only, and SharePoint Administrator; one test user with a provisioned OneDrive; the B1 read-only run passing
+first.
+
+**Isolation and identity.** Every resource name starts with `zz-m365prov-test-<yyyymmdd>-`, so every test resource
+is identifiable and nothing else can match. The configuration file and every plan digest are kept as evidence.
+
+**Loop per step.** Plan → review → digest approval → apply with the narrowest switches → `Drift` (exit 0) → rerun
+`Plan` (`NoChanges`). The final steps roll everything back from the journals and check revocation.
 
 | # | Case | Configuration change | Expected plan actions (tier) | Switches |
 |---|---|---|---|---|
@@ -157,12 +188,22 @@ nothing operational can match. Each step is its own plan → digest → approval
 | T12 | Idempotent reruns | rerun every plan after its apply | `NoChanges`, and apply with that digest sends no write | — |
 | T13 | Permission revocation | rollback of T11, then T5 | `DELETE` permissions with journal `RevocationReadBack = Verified`; `DELETE` app role assignments and grants (Destructive) | rollback `-AllowDestructive` |
 | T14 | Journaled rollback of everything | rollback T10 → T1 in reverse order | deletes per journal; `manual[]` steps; folders that have gained content are `Blocked` | `-AllowDestructive` |
+| T15 | Partial-failure recovery | Remove the operator's site access before an apply that grants then creates a library | `PartiallyApplied`; the old digest is refused as `StalePlan`; a fresh plan holds only the remaining actions; after access is restored, its apply completes | `-AllowPermissionGrant` |
+| T16 | Caller-dependent visibility | Read one folder's `permissionSummary` as the operator and through the runtime identity's probe | Counts compared and recorded; a difference is a finding, not a failure (contract §11) | — |
 
 Extra negative cases in the same tenant: stale digest (change the configuration after planning → exit 6
 `StalePlan`); missing tier switch (exit 6); wrong tenant ID (exit 3); a non-empty folder at rollback (Blocked). Stop
 conditions: any unexpected action in a plan, any write outside the listed URIs, any `Failed` entry that is not an
 expected negative case. Evidence per step: plan, approval record, journal, drift output, request audit. This plan
 needs its own explicit approval before T1.
+
+**Rollback and exit.** Each apply's journal is the rollback source; T13–T14 must finish with revocation `Verified`
+for every grant. If a stop condition fires, run the rollback plan for what was applied, record the state, and stop.
+Resources a rollback cannot remove (`manual[]`, a folder with content) are listed for manual cleanup by name.
+
+**Evidence package per step.** Configuration digest, plan and its digest, the approval record, journal (with
+`verification`), drift output, request audit, and for T15–T16 the recovery and visibility comparisons. Only
+sanitized results are reported outside the machine.
 
 ## 7. OneDrive Selected-resource compatibility (the toolkit executed nothing)
 
@@ -263,9 +304,12 @@ configuration.
 
 | Check | Result | Evidence state |
 |---|---|---|
-| Pester 5.7.1, full suite | 121/121 passed (0.2.0: 109; 12 new in 0.3.0) | TESTED |
-| Pester 6.2.0, full suite | 121/121 passed | TESTED |
-| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 94 accepted. 0.3.0 adds 10 test-only entries (9 in the fake Graph harness, 1 in a test); no shipped-code finding was baselined | TESTED |
+| Pester 5.7.1, full suite | 124/124 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 3 new, including partial-failure recovery) | TESTED |
+| Pester 6.2.0, full suite | 124/124 passed | TESTED |
+| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 76 accepted (was 94). The 18 avoidable findings were fixed, not suppressed: plural helper nouns renamed, unused shim and route parameters used or removed, nested `Should -Throw` blocks replaced. All 76 remaining are `PSAvoidGlobalVars` in tests; no shipped-code finding is baselined | TESTED |
+| Disposition logic of the validation runner | Success, wrong tenant, refused site, empty categories → expected PASS / BLOCKED / UNSUPPORTED rows | TESTED |
+| Partial-failure recovery | Failed grant → `PartiallyApplied`; stale digest refused with 0 writes; re-plan = 2 remaining actions; re-apply sends exactly those 2 writes; grant `Verified` | TESTED |
+| `config/b1-run.ps1` | Parses (0 errors); rehearsed against the fake Graph: exit 0, 3 GET, 0 writes | TESTED (rehearsal only) |
 | Public exports versus manifest | 16/16 | TESTED |
 | Golden driveItem body versus the live-accepted shape (§7.1) | Keys and values match exactly | TESTED |
 | Read-back failure paths | Wrong roles, wrong application, unreadable grant (Inconclusive, never Verified), grant still present after delete | TESTED |
@@ -299,10 +343,11 @@ configuration.
 
 ## 13. Decision and next authorized boundary
 
-- **Decision:** 0.3.0 is the local integration candidate. It supersedes 0.2.0 for Akole once its package hash is
-  handed over (0.2.0 stays valid for what it was accepted for; nothing in it is withdrawn). It is offline-tested and
-  not approved for operational mutations. B1 execution is BLOCKED on the owner only: the approved values in
-  `config/b1-scope.json` and the interactive sign-in.
-- **Next boundary:** the owner runs `docs/runbooks.md` section F and names the evidence folder. The agent then reads
-  it locally and records sanitized results in §5.5. No consent, no apply and no grant is part of that boundary. §6
-  still needs a non-operational tenant and its own approval. B2 (license) and B3 (remote) remain open owner decisions.
+- **Decision:** 0.3.0 (`11b6e0d`, package SHA-256 `18682bb6…e516`) is the accepted local development candidate and
+  the Akole handoff. 0.4.0 is local development on top of it (additive contract 1.3) and is not packaged for
+  handoff without owner approval. Neither is live-validated or approved for operational mutations.
+- **Next boundary:** Akole supplies the §4 identifiers; the agent completes and re-validates the scope file; the
+  owner runs `config/b1-run.ps1` (runbook F as one batch) and names the evidence folder; the agent records sanitized
+  results in §5.5. A partial run before the identifiers arrive is allowed and useful. No consent, no apply and no
+  grant is part of that boundary. §6 needs a non-operational tenant and its own approval. B2 (license) and B3
+  (remote) remain open owner decisions.

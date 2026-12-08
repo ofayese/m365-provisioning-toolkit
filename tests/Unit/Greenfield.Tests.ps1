@@ -7,8 +7,8 @@ BeforeAll {
 Describe 'Greenfield planning' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -23,7 +23,7 @@ Describe 'Greenfield planning' {
             'CreateFolder', 'CreateFolder', 'CreateFolder',
             'CreateFolder', 'CreateFolder', 'CreateApplicationGrant')
         @($plan.actions.id)[0] | Should -Be 'A001'
-        Get-TkWrites | Should -BeNullOrEmpty
+        Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
     It 'assigns the authorization tier each operation needs' {
@@ -76,9 +76,9 @@ Describe 'Greenfield planning' {
 Describe 'Greenfield apply' {
     BeforeEach {
         Reset-TkGraph
-        Add-TkBaselineRoutes
-        Add-TkGreenfieldDiscoveryRoutes
-        Add-TkCreateRoutes
+        Add-TkBaselineRouteSet
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
         Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
         Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
         Mock -ModuleName M365.Provisioning Start-Sleep { }
@@ -93,7 +93,7 @@ Describe 'Greenfield apply' {
         $result.status | Should -Be 'Succeeded'
         @($result.entries | Where-Object status -ne 'Succeeded') | Should -BeNullOrEmpty
 
-        $writes = Get-TkWrites
+        $writes = Get-TkWriteCall
         ($writes | Where-Object Uri -eq 'v1.0/servicePrincipals').Body.appId | Should -Be 'dddddddd-0000-0000-0000-000000000001'
         @($writes | Where-Object Uri -like '*appRoleAssignedTo').Body.principalId | Sort-Object -Unique | Should -Be 'sp-client-1'
         ($writes | Where-Object Uri -eq 'v1.0/oauth2PermissionGrants').Body.scope | Should -Be 'User.Read'
