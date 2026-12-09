@@ -127,14 +127,13 @@ consent is not authorized: cancel any prompt** and report which scope it asked f
 **Authentication determination (0.5.0; REVIEWED against Microsoft Learn, not yet TESTED in this tenant).** Four things
 are kept apart: permissions configured on a client (Microsoft Graph Command Line Tools has none fixed; it requests
 per sign-in), permissions previously consented (consent records, not read: `NOT CHECKED`), permissions **in the
-current access token** (its `scp` claim), and permissions each step requires (contract §4). Microsoft documents that
-a token request returns all scopes already consented for that client and resource, whatever was requested, and that
-a request naming any unconsented scope shows a consent page for the whole request. Therefore: an already consented
-scope needs no explicit request (it is in the `User.Read` token), and a scope missing from that token would raise a
-consent page if requested. The run requests `User.Read` only, reads the token's `scp` claim, and the runner
-does not attempt any step the token cannot support (`BLOCKED`, no request sent). A successful sign-in is never
-treated as proof that application, site or OneDrive discovery is available. If the live token shows otherwise (for
-example a consented scope missing from it), that is a finding for §5.5, not a reason to request more.
+current access token** (its `scp` claim), and permissions each step requires (contract §4). The scopes a token
+carries depend on the token request, the consent already granted and Conditional Access; no rule is assumed that a
+token holds every previously granted permission, and a request naming an unconsented scope shows a consent page.
+Therefore the **acquired** scopes alone decide what runs: the run requests `User.Read` only (no-new-consent policy),
+reads the token's `scp` claim, and the runner does not attempt any step the token cannot support (`BLOCKED`, no
+request sent). A scope that was granted but is absent from the token stays `BLOCKED` and is reported as a finding;
+it is not requested. A successful sign-in is never treated as successful resource validation.
 
 ### 5.2 Procedure and scope file
 
@@ -189,7 +188,10 @@ approved drive identity, the library display name from GET on the drive ID, the 
 OneDrive and the LiZ Enterprise Knowledge folder with four subfolders (drive and item identity, caller-dependent
 permission summaries), export and plan, and the zero-write proof. What actually runs depends on the scopes in the
 token: anything it cannot support is `BLOCKED` with no request sent. A run with any `BLOCKED`, `FAIL` or `INCONCLUSIVE` item reports
-`validationComplete: false` and is a partial B1 run, not a complete validation. Every toolkit result in
+`validationComplete: false` and is a partial B1 run, not a complete validation. Exit codes (v0.5.0): 0 means every
+step ran without error; 7 (`PartiallyCompleted`) now also covers steps that were not attempted (`BLOCKED`, including
+`ScopeNotInToken`), so a run that sent no request for a blocked step still exits 7. Exit 0 alone is not completeness:
+read `validationComplete`, which is true only with exit 0 and no `FAIL`, `BLOCKED` or `INCONCLUSIVE` row. Every toolkit result in
 this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
 
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)

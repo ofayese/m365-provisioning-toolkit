@@ -177,10 +177,10 @@ A successful sign-in proves nothing about the discovery permissions. Keep four t
 | **In the access token** | The token's `scp` claim | **The only input** to `-GrantedScope` |
 | Required per step | Contract §4 table | Compared with the token |
 
-Microsoft documents that a token request returns every scope already consented for that client and user, and that a
-request naming any unconsented scope shows a consent page for the whole request. So a needed scope that is missing
-from the `User.Read` token is treated as not consented, and it is **not** requested explicitly: doing so could only
-raise a consent page. Read the scopes from the token (one `GET v1.0/me` with
+The scopes a token carries depend on the token request, the consent already granted and Conditional Access; do not
+assume a token holds every permission granted earlier. A request naming an unconsented scope shows a consent page, so
+under the no-new-consent policy a needed scope missing from the `User.Read` token is **not** requested: the steps
+that need it are `BLOCKED` and the gap is a finding. Read the scopes from the token (one `GET v1.0/me` with
 `-OutputType HttpResponseMessage`, decoding the `scp` claim of the bearer token without storing or printing it; fall
 back to `(Get-MgContext).Scopes` and say so), and check that `(Get-MgContext).TenantId` and `.Account` are the
 approved ones; stop if the account differs. If the token holds write-capable scopes consented earlier, note them:
