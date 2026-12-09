@@ -357,9 +357,12 @@ configuration.
 
 | Check | Result | Evidence state |
 |---|---|---|
-| Pester 5.7.1, full suite | 124/124 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 3 new, including partial-failure recovery) | TESTED |
-| Pester 6.2.0, full suite | 124/124 passed | TESTED |
-| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 76 accepted (was 94). The 18 avoidable findings were fixed, not suppressed: plural helper nouns renamed, unused shim and route parameters used or removed, nested `Should -Throw` blocks replaced. All 76 remaining are `PSAvoidGlobalVars` in tests; no shipped-code finding is baselined | TESTED |
+| Pester 5.7.1, full suite | 128/128 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 124; 0.5.0: 4 new runner tests) | TESTED |
+| Pester 6.2.0, full suite | 128/128 passed | TESTED |
+| Token gating (0.5.0) | Steps the token cannot support send no request (0 calls to applications, service principals, grants or sites); `User.Read` alone reads no OneDrive; `Files.Read` accepted only for the signed-in account's own OneDrive | TESTED |
+| Identity comparison (0.5.0) | Matches PASS (5), invisible library INCONCLUSIVE, wrong registration and wrong drive FAIL; library name reported from the drive ID | TESTED |
+| Pending identifiers (0.5.0) | Each pending item and each site without folder paths BLOCKED on its own; other steps still read; `validationComplete` false | TESTED |
+| PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 76 accepted (was 94; 0.5.0: one new non-ASCII character finding fixed in the source, not baselined). The 18 avoidable findings were fixed, not suppressed: plural helper nouns renamed, unused shim and route parameters used or removed, nested `Should -Throw` blocks replaced. All 76 remaining are `PSAvoidGlobalVars` in tests; no shipped-code finding is baselined | TESTED |
 | Disposition logic of the validation runner | Success, wrong tenant, refused site, empty categories → expected PASS / BLOCKED / UNSUPPORTED rows | TESTED |
 | Partial-failure recovery | Failed grant → `PartiallyApplied`; stale digest refused with 0 writes; re-plan = 2 remaining actions; re-apply sends exactly those 2 writes; grant `Verified` | TESTED |
 | `config/b1-run.ps1` | Parses (0 errors); rehearsed against the fake Graph: exit 0, 3 GET, 0 writes | TESTED (rehearsal only) |
