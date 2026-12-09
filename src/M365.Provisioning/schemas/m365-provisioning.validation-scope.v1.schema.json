@@ -38,7 +38,18 @@
         "required": ["url"],
         "properties": {
           "url": { "type": "string", "pattern": "^https://[^/]+/(sites|teams)/[^/]+/?$" },
-          "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^/]+/.+$" } }
+          "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^/]+/.+$" } },
+          "libraries": {
+            "description": "(0.5.0) Approved libraries by drive ID, with folder paths relative to the library root. The library display name is read from the drive (GET drives/{id}), never supplied.",
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["driveId"],
+              "properties": {
+                "driveId": { "type": "string", "pattern": "^\\S+$" },
+                "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+              }
+            }
+          }
         }
       }
     },
@@ -65,7 +76,10 @@
           "propertyNames": { "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
           "additionalProperties": {
             "type": "object", "additionalProperties": false, "required": ["objectId"],
-            "properties": { "objectId": { "type": "string", "pattern": "^\\S+$" } }
+            "properties": {
+              "objectId": { "type": "string", "pattern": "^\\S+$" },
+              "responsibilities": { "description": "(0.5.0) The roles one registration serves, for example two responsibilities sharing one registration.", "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+            }
           }
         },
         "sites": {

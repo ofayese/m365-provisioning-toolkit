@@ -115,3 +115,35 @@ function Get-M365OneDriveFolderState {
     $folder = if ($FolderPath) { Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $FolderPath } else { $null }
     [pscustomobject][ordered]@{ userPrincipalName = $UserPrincipalName; provisioned = $true; driveId = "$($drive.id)"; driveType = "$($drive.driveType)"; folder = $folder }
 }
+
+function Get-M365DriveState {
+    <#
+    .SYNOPSIS
+    (0.5.0) Read-only discovery of one drive by its ID and, optionally, approved folders in it with their grants.
+    .DESCRIPTION
+    Reads GET drives/{id} (id, name, driveType). For a SharePoint document library, 'name' is the library display
+    name, so an approved drive ID resolves the name without guessing it. -FolderPath entries are paths relative to the
+    drive root; each is reported with exists = $false when not found (not proof of absence for other callers).
+    Folder contents are never listed.
+    .OUTPUTS
+    The state, or $null when Graph returns 404 for the drive (absent, or not visible to this session).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        # Drive IDs are URL-safe as issued ('b!' plus base64url, or hex); anything else is refused, so the ID goes
+        # into the path unescaped, as Graph returns and accepts it.
+        [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9!_-]+$')][string]$DriveId,
+        [string[]]$FolderPath = @()
+    )
+    $drive = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId`?`$select=id,name,driveType"
+    if (-not $drive) { return $null }
+    $folders = foreach ($path in @($FolderPath | Where-Object { $_ })) {
+        $state = Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $path
+        [pscustomobject][ordered]@{
+            path = $path; exists = [bool]$state; itemId = $(if ($state) { $state.itemId } else { $null }); isFolder = $(if ($state) { $state.isFolder } else { $null })
+            applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); permissionSummary = $(if ($state) { $state.permissionSummary } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
+        }
+    }
+    [pscustomobject][ordered]@{ driveId = "$($drive.id)"; name = "$($drive.name)"; driveType = "$($drive.driveType)"; folders = @($folders) }
+}

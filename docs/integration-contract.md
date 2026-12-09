@@ -159,6 +159,7 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
   | `ApplicationState`, `PermissionComparison` | `Application.Read.All` or `Directory.Read.All`, and `DelegatedPermissionGrant.Read.All` or `Directory.Read.All` |
   | `SiteState` | `Sites.Read.All` (or `Sites.ReadWrite.All`, `Sites.Manage.All`, `Sites.FullControl.All`) |
   | `OneDriveState` | `Files.Read.All` or `Sites.Read.All`; `Files.Read` only for `-SignedInUserPrincipalName`'s own OneDrive |
+  | `LibraryDrive` (scope `sites[].libraries[]`) | `Files.Read.All` or `Sites.Read.All` |
   | `ConfigurationExport` | the application and site requirements of the scope |
 
   A step the token cannot support gets step `status: "Blocked"`, `classification: "ScopeNotInToken"`, disposition
@@ -166,7 +167,9 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
   `-GrantedScope` every step is attempted, as in 1.3.
 - (1.4) The scope may carry `expectedIdentities` (application `objectId`; site `siteId` and library `driveIds`;
   OneDrive `driveId` and `folderItemIds` by path) and `pending[]` (`category`: `applications`, `sites`,
-  `siteFolders`, `oneDriveFolders`; `name`; `reason`). Identities produce `ResourceIdentity` rows: `PASS` on a match
+  `siteFolders`, `oneDriveFolders`; `name`; `reason`), and per site `libraries[]` (`driveId`; `folders` relative to the
+  library root): a `LibraryDrive` row is `PASS` with the library display name read from the drive, and each folder a
+  `LibraryFolder` row. An application identity may list `responsibilities` (one registration serving several roles). Identities produce `ResourceIdentity` rows: `PASS` on a match
   (a matched library names its display name), `FAIL` when a different resource was reached, `INCONCLUSIVE` when an
   approved library is not visible, `NOT CHECKED` when the resource was not read. Each pending entry, and each site
   without folder paths, is a `BLOCKED` row of its own.
@@ -187,6 +190,7 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
 | `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | — |
 | `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants; `permissionSummary` per folder (1.2, §11) | Graph | — |
 | `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants; `folder.permissionSummary` (1.2, §11) | Graph | — |
+| `Get-M365DriveState -DriveId [-FolderPath]` (1.4) | One drive by ID (`name` = library display name) and approved folders with their grants and `permissionSummary`; no folder contents | Graph | — |
 | `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | — |
 | `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | — | — |
 | `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | — |

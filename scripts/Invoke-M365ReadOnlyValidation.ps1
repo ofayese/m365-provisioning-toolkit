@@ -127,7 +127,7 @@ function Get-ValidationDisposition {
             $pendingItem = @{ applications = 'ApplicationState'; sites = 'SiteState'; siteFolders = 'LibraryFolder'; oneDriveFolders = 'OneDriveFolder' }["$($item.category)"]
             & $add $pendingItem "$($item.name)" 'BLOCKED' "Identifier not supplied: $($item.reason)" $null
         }
-        foreach ($site in @($Scope.sites | Where-Object { $_ -and -not @($_.folders | Where-Object { $_ }).Count })) {
+        foreach ($site in @($Scope.sites | Where-Object { $_ -and -not @($_.folders | Where-Object { $_ }).Count -and -not @($_.libraries.folders | Where-Object { $_ }).Count })) {
             & $add 'LibraryFolder' "$($site.url)" 'BLOCKED' 'The scope lists no approved folder paths for this site (library name and exact folder paths not supplied); no folder was read.' $null
         }
         foreach ($step in @($Record.steps)) {
@@ -149,6 +149,15 @@ function Get-ValidationDisposition {
                         $target = "$($step.target) :: $($folder.library)/$($folder.path)"
                         if (-not $folder.libraryExists) { & $add 'LibraryFolder' $target 'INCONCLUSIVE' 'Library not visible to this session.' $null }
                         elseif (-not $folder.exists) { & $add 'LibraryFolder' $target 'INCONCLUSIVE' 'Folder not found by this session.' $null }
+                        else { & $add 'LibraryFolder' $target 'PASS' 'Folder read.' $null; & $permissionRow $target $folder }
+                    }
+                }
+                'LibraryDrive' {
+                    & $add 'LibraryDrive' $step.target 'PASS' "Drive read by its approved ID; library display name '$($result.name)'." $null
+                    $siteUrl = ($step.target -split ' :: ')[0]
+                    foreach ($folder in @($result.folders)) {
+                        $target = "$siteUrl :: $($result.name)/$($folder.path)"
+                        if (-not $folder.exists) { & $add 'LibraryFolder' $target 'INCONCLUSIVE' 'Folder not found by this session.' $null }
                         else { & $add 'LibraryFolder' $target 'PASS' 'Folder read.' $null; & $permissionRow $target $folder }
                     }
                 }
@@ -176,6 +185,12 @@ function Get-ValidationDisposition {
     , $rows.ToArray()
 }
 
+function Get-ObjectProperty {
+    # The properties of a JSON object, or nothing when the object is absent.
+    param($InputObject)
+    if ($null -ne $InputObject) { @($InputObject.PSObject.Properties) }
+}
+
 function Get-IdentityDisposition {
     <#
     (0.5.0) Compares what was read with scope.expectedIdentities. PASS: the approved identifier matches. FAIL: the
@@ -189,14 +204,15 @@ function Get-IdentityDisposition {
     $readStep = { param($Name, $Target) @($Record.steps | Where-Object { $_.step -eq $Name -and $_.target -eq $Target -and $_.status -eq 'Succeeded' }) | Select-Object -First 1 }
     $same = { param($A, $B) "$A".Trim().ToLowerInvariant() -eq "$B".Trim().ToLowerInvariant() }
 
-    foreach ($property in @($expected.applications.PSObject.Properties)) {
-        $target = "application $($property.Name) registration object"
+    foreach ($property in @(Get-ObjectProperty $expected.applications)) {
+        $roles = @($property.Value.responsibilities | Where-Object { $_ })
+        $target = "application $($property.Name)$(if ($roles) { ' (' + ($roles -join ' + ') + ')' }) registration object"
         $step = & $readStep 'ApplicationState' $property.Name
         if (-not $step) { & $row $target 'NOT CHECKED' 'The application was not read in this run.'; continue }
         if (& $same $step.result.application.id $property.Value.objectId) { & $row $target 'PASS' 'Registration object ID matches the approved value.' }
         else { & $row $target 'FAIL' 'Registration object ID differs from the approved value: a different registration was reached.' }
     }
-    foreach ($property in @($expected.sites.PSObject.Properties)) {
+    foreach ($property in @(Get-ObjectProperty $expected.sites)) {
         $step = & $readStep 'SiteState' $property.Name
         if ($property.Value.siteId) {
             $target = "$($property.Name) site ID"
@@ -212,7 +228,7 @@ function Get-IdentityDisposition {
             else { & $row $target 'INCONCLUSIVE' 'The approved drive is not among the libraries visible to this session. Not proof that it is absent.' }
         }
     }
-    foreach ($property in @($expected.oneDrive.PSObject.Properties)) {
+    foreach ($property in @(Get-ObjectProperty $expected.oneDrive)) {
         $upn = $property.Name
         $steps = @($Record.steps | Where-Object { $_.step -eq 'OneDriveState' -and ($_.target -eq $upn -or $_.target.StartsWith("${upn}:/")) -and $_.status -eq 'Succeeded' -and $_.result.provisioned })
         if ($property.Value.driveId) {
@@ -221,7 +237,7 @@ function Get-IdentityDisposition {
             elseif (@($steps | Where-Object { -not (& $same $_.result.driveId $property.Value.driveId) }).Count) { & $row $target 'FAIL' 'Drive ID differs from the approved value: a different OneDrive was reached.' }
             else { & $row $target 'PASS' 'Drive ID matches the approved value.' }
         }
-        foreach ($folder in @($property.Value.folderItemIds.PSObject.Properties)) {
+        foreach ($folder in @(Get-ObjectProperty $property.Value.folderItemIds)) {
             $target = "${upn}:/$($folder.Name) item ID"
             $step = @($steps | Where-Object target -eq "${upn}:/$($folder.Name)") | Select-Object -First 1
             if (-not $step -or -not $step.result.folder) { & $row $target 'NOT CHECKED' 'The folder was not read in this run.' }
@@ -300,6 +316,10 @@ try {
         }
         foreach ($site in @($scope.sites | Where-Object { $_ })) {
             Invoke-ValidationStep -Name 'SiteState' -Target $site.url -Requires $siteRequirement -Action { Get-M365SiteState -Url $site.url -FolderPath @($site.folders | Where-Object { $_ }) }
+            # Approved libraries by drive ID: one GET on the drive resolves its display name; folders are read by path.
+            foreach ($library in @($site.libraries | Where-Object { $_ })) {
+                Invoke-ValidationStep -Name 'LibraryDrive' -Target "$($site.url) :: drive $($library.driveId)" -Requires $scopeRequirement.OneDrive -Action { Get-M365DriveState -DriveId $library.driveId -FolderPath @($library.folders | Where-Object { $_ }) }
+            }
         }
         foreach ($drive in @($scope.oneDrive | Where-Object { $_ })) {
             $folders = @($drive.folders | Where-Object { $_ })

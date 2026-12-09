@@ -210,6 +210,12 @@ Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-graph\?' -Response @{ id = 'sp
 Add-TkRoute -Pattern '^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive' -Response @{ id = 'od-1'; driveType = 'business' }
 Add-TkRoute -Pattern '^v1\.0/drives/(od-1|drive-qr)/root:/' -Status 404
 if ($Scenario -eq 'SiteForbidden') { Add-TkRoute -Pattern '^v1\.0/sites/site-fin/lists\?' -Status 403 }
+if ($Scenario -eq 'LibraryDrive') {
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr\?' -Response @{ id = 'drive-qr'; name = 'Quarterly Reports'; driveType = 'documentLibrary' }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/01%20-%20Finance\?' -Response @{ id = 'item-fin'; name = '01 - Finance'; folder = @{ childCount = 3 } }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-fin/permissions$' -Response @{ value = @() }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-unknown\?' -Status 404
+}
 if ($Scenario -eq 'OneDriveFolder') {
     Add-TkRoute -Pattern '^v1\.0/drives/od-1/root:/Connector/Shared\?' -Response @{ id = 'item-cs'; name = 'Shared'; folder = @{ childCount = 0 } }
     Add-TkRoute -Pattern '^v1\.0/drives/od-1/items/item-cs/permissions$' -Response @{ value = @() }
@@ -379,6 +385,25 @@ exit $code
         ($identity | Where-Object target -match 'OneDrive drive ID').disposition | Should -Be 'FAIL'
         $r.Record.validationComplete | Should -BeFalse
         @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
+    }
+
+    It 'resolves the library name from the approved drive ID and reads only the allowlisted folders (0.5.0)' {
+        $scope = New-Scope
+        $scope.sites[0].folders = @()
+        $scope.sites[0].libraries = @(
+            @{ driveId = 'drive-qr'; folders = @('01 - Finance', '02 - Missing') }
+            @{ driveId = 'drive-unknown'; folders = @('01 - Finance') })
+        $scope.expectedIdentities = @{ applications = @{ $script:appId = @{ objectId = 'app-object-2'; responsibilities = @('API', 'SharePoint Sync') } } }
+        $r = Invoke-Runner -Scope $scope -Scenario LibraryDrive
+        @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryDrive' -and $_.disposition -eq 'PASS' }).reason | Should -Match "'Quarterly Reports'"
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryDrive' -and $_.target -match 'drive-unknown' }).disposition | Should -Be 'INCONCLUSIVE'
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryFolder' -and $_.target -match 'Quarterly Reports/01 - Finance$' }).disposition | Should -Be 'PASS'
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryFolder' -and $_.target -match '02 - Missing$' }).disposition | Should -Be 'INCONCLUSIVE'
+        @($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryFolder' -and $_.disposition -eq 'BLOCKED' }) | Should -BeNullOrEmpty -Because 'the site has approved folder paths through its library'
+        ($r.Record.dispositions | Where-Object item -eq 'ResourceIdentity').target | Should -Match '\(API \+ SharePoint Sync\)'
+        @($r.Calls | Where-Object { $_.uri -match '^v1\.0/drives/drive-qr/root:/' -and $_.uri -notmatch '0[12]%20-%20' }) | Should -BeNullOrEmpty -Because 'only allowlisted folder paths are read'
+        @($r.Calls | Where-Object { $_.uri -match '/children' }) | Should -BeNullOrEmpty -Because 'folder contents are never listed'
     }
 
     It 'reports each pending identifier and each site without folder paths as BLOCKED, and still reads the rest (0.5.0)' {

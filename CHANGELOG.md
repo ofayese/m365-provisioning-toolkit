@@ -24,6 +24,15 @@ packaged locally for verification only.
   reported `LibraryFolder: BLOCKED`.
 - `validationComplete`: true only when no disposition is `FAIL`, `BLOCKED` or `INCONCLUSIVE`. A partial run is never
   presented as a complete validation.
+- **Libraries by drive ID.** New read-only function `Get-M365DriveState -DriveId [-FolderPath]` (GET `drives/{id}`;
+  the drive `name` is the library display name, so it is resolved, never supplied). Scope `sites[].libraries[]`
+  (`driveId`, `folders` relative to the library root) runs a `LibraryDrive` step: `PASS` naming the library, and one
+  `LibraryFolder` row per allowlisted path. Folder contents are never listed.
+- `expectedIdentities.applications.*.responsibilities`: the roles one registration serves (for example two
+  responsibilities sharing one registration), shown in its `ResourceIdentity` row.
+
+### Fixed
+- An `expectedIdentities` without one of its categories no longer produces a stray identity row.
 
 ### Changed
 - Exit 7 of the validation runner now also covers steps not attempted for lack of a permission (status

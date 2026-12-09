@@ -14,6 +14,7 @@
         'Compare-M365ApplicationPermission',
         'Export-M365ProvisioningConfiguration',
         'Get-M365ApplicationState',
+        'Get-M365DriveState',
         'Get-M365OneDriveFolderState',
         'Get-M365ProvisioningRequestAudit',
         'Get-M365ProvisioningRequiredScope',

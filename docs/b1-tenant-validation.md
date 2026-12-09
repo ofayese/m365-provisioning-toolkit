@@ -86,24 +86,24 @@ test environment; nothing in §6 may run there.
 | A | A dedicated test tenant | Read-only B1 and all of §6 (mutations) | Not chosen for B1. Still the only allowed home for §6; no tenant identified (`NOT_ESTABLISHED`) |
 | **B** | The operational tenant, **read-only**, limited to the approved resources in `config/b1-scope.json` | B1 discovery only; never §6 | **Chosen** |
 
-**Scope file status (0.5.0).** `config/b1-scope.json` (ignored by Git) validates against the schema. Values are kept
-out of this report. It now holds, from the owner's identifier directive: three of the four LiZ application client
-IDs with their registration object IDs (as expected identities), the LiZ site URL with its composite site ID and the
-canonical library drive ID, the administrative account's OneDrive with its drive ID, the LiZ Enterprise Knowledge
-folder and its four approved subfolders by path, and the folder's item ID. Offline checks (TESTED, decoding only):
-the OneDrive drive ID decodes to exactly the supplied personal-site, web and list IDs; the canonical SharePoint drive
-ID decodes to the supplied site and web IDs, and its list GUID is confirmed only by the live run; the shorter
-SharePoint drive value in the directive is malformed (40 bytes instead of 48) and is not used. Excluded: Archives,
-the negative-control sibling, and the synthetic gate folder (no path supplied).
+**Scope file status (0.5.0, identifiers complete).** `config/b1-scope.json` (ignored by Git) validates against the
+schema. Values are kept out of this report. From the owner's directives and Akole's authoritative identifiers it holds:
+three application registrations with their registration object IDs, one of which serves two responsibilities (LiZ API
+and LiZ SharePoint Sync share one registration under Option 3; there is no fourth registration, and the identity row
+names both responsibilities); the LiZ site URL with its composite site ID; the approved library by its canonical drive
+ID only, with the exact eight-folder allowlist 01–08 relative to the library root (Archives excluded); the
+administrative account's OneDrive with its drive ID, the LiZ Enterprise Knowledge folder with its item ID and four
+subfolders by path. The library display name is not in the file: the run reads it with one GET on the drive ID.
+Offline checks (TESTED, decoding only): the OneDrive drive ID decodes to exactly the supplied personal-site, web and
+list IDs; the canonical SharePoint drive ID decodes to the supplied site and web IDs, and its list GUID is confirmed
+only by the live run; the truncated SharePoint variant (40 bytes instead of 48) is rejected. Excluded: Archives, the
+negative-control sibling (not a knowledge source) and the synthetic gate folder (acceptance-test resource only).
+`pending[]` is empty.
 
-Still missing (each reported `BLOCKED` on its own through `pending[]`; nothing else is held back):
+Still missing: only the exact historical approval time, which was not recorded; `approvedUtc` carries the directive
+date and the reference says so.
 
-1. The client ID of LiZ SharePoint Sync.
-2. The exact numbered 01–08 knowledge folder paths in the LiZ site. The library display name is resolved in the run
-   from the approved drive ID (`ResourceIdentity` row), so only the folder paths are needed afterwards.
-3. Optional: the exact historical approval time (not recorded; `approvedUtc` carries the directive date and says so).
-
-Items 1–2 are non-secret and held by Akole. The signing-in account needs, at least, **Global Reader** for the Entra reads, and
+The signing-in account needs, at least, **Global Reader** for the Entra reads, and
 access to the approved site to see its libraries; application grants on sites stay `NOT CHECKED` (§5.1).
 
 ## 5. Read-only validation plan
@@ -182,13 +182,13 @@ The plan in `plan.json` lists what an apply *would* do. For an adopted applicati
 
 ### 5.5 Results
 
-**NOT RUN.** The run is unblocked except for the two §4 items. `config/b1-run.ps1` now covers tenant binding, the
+**NOT RUN.** Every identifier is in place; the run waits only for the owner's sign-in. `config/b1-run.ps1` now covers tenant binding, the
 actual account, the token's actual permissions, three LiZ applications (state, requested versus granted, object ID
-identity), the LiZ site (libraries, columns, site ID and approved drive identity, library name resolution), the
+identity, with the shared API and SharePoint Sync registration labelled), the LiZ site (libraries, columns, site ID,
+approved drive identity, the library display name from GET on the drive ID, the eight allowlisted folders), the
 OneDrive and the LiZ Enterprise Knowledge folder with four subfolders (drive and item identity, caller-dependent
 permission summaries), export and plan, and the zero-write proof. What actually runs depends on the scopes in the
-token: anything it cannot support is `BLOCKED` with no request sent. LiZ SharePoint Sync and the 01–08 site folders
-stay `BLOCKED` until Akole supplies them. A run with any `BLOCKED`, `FAIL` or `INCONCLUSIVE` item reports
+token: anything it cannot support is `BLOCKED` with no request sent. A run with any `BLOCKED`, `FAIL` or `INCONCLUSIVE` item reports
 `validationComplete: false` and is a partial B1 run, not a complete validation. Every toolkit result in
 this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
 
@@ -357,11 +357,12 @@ configuration.
 
 | Check | Result | Evidence state |
 |---|---|---|
-| Pester 5.7.1, full suite | 128/128 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 124; 0.5.0: 4 new runner tests) | TESTED |
-| Pester 6.2.0, full suite | 128/128 passed | TESTED |
+| Pester 5.7.1, full suite | 129/129 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 124; 0.5.0: 5 new runner tests) | TESTED |
+| Pester 6.2.0, full suite | 129/129 passed | TESTED |
 | Token gating (0.5.0) | Steps the token cannot support send no request (0 calls to applications, service principals, grants or sites); `User.Read` alone reads no OneDrive; `Files.Read` accepted only for the signed-in account's own OneDrive | TESTED |
 | Identity comparison (0.5.0) | Matches PASS (5), invisible library INCONCLUSIVE, wrong registration and wrong drive FAIL; library name reported from the drive ID | TESTED |
 | Pending identifiers (0.5.0) | Each pending item and each site without folder paths BLOCKED on its own; other steps still read; `validationComplete` false | TESTED |
+| Library by drive ID (0.5.0) | Display name read from the drive; allowlisted folders PASS or INCONCLUSIVE; unknown drive INCONCLUSIVE; no other path and no folder contents read; shared registration shows both responsibilities | TESTED |
 | PSScriptAnalyzer 1.25.0 gate | PASS: 0 errors, 0 new, 76 accepted (was 94; 0.5.0: one new non-ASCII character finding fixed in the source, not baselined). The 18 avoidable findings were fixed, not suppressed: plural helper nouns renamed, unused shim and route parameters used or removed, nested `Should -Throw` blocks replaced. All 76 remaining are `PSAvoidGlobalVars` in tests; no shipped-code finding is baselined | TESTED |
 | Disposition logic of the validation runner | Success, wrong tenant, refused site, empty categories → expected PASS / BLOCKED / UNSUPPORTED rows | TESTED |
 | Partial-failure recovery | Failed grant → `PartiallyApplied`; stale digest refused with 0 writes; re-plan = 2 remaining actions; re-apply sends exactly those 2 writes; grant `Verified` | TESTED |
