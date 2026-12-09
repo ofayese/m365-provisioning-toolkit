@@ -165,25 +165,39 @@ Import-Module Microsoft.Graph.Authentication -RequiredVersion 2.41.2
 Connect-MgGraph -TenantId <tenant-id> -Scopes User.Read -ContextScope Process -NoWelcome
 ```
 
-Request only `User.Read`. Asking for a scope that is not yet consented is what raises a consent prompt; the token
-carries the delegated scopes already consented for the client, so the run uses those and nothing more (expected
-behavior of the Microsoft identity platform; the run records which scopes the token held). **If a consent prompt
-appears anyway, cancel it**, note which scope it asked for, and stop: accepting it would create a permission grant.
-Then check, on screen only: `(Get-MgContext).TenantId` is the approved tenant, and compare `(Get-MgContext).Scopes`
-with the F1 table. A missing scope is not requested; the steps that need it come out `BLOCKED`. If the token holds
-write-capable scopes consented earlier, note them: the toolkit still sends GET only, and F5 proves it.
+Request only `User.Read`. **If a consent prompt appears, cancel it**, note which scope it asked for, and stop:
+accepting it would create a permission grant.
+
+A successful sign-in proves nothing about the discovery permissions. Keep four things apart:
+
+| What | Where it comes from | Used for |
+|---|---|---|
+| Configured on the client | Microsoft Graph Command Line Tools declares no fixed permissions; it requests them per sign-in | Nothing |
+| Previously consented | Consent records (not read in B1: `NOT CHECKED`) | Nothing directly |
+| **In the access token** | The token's `scp` claim | **The only input** to `-GrantedScope` |
+| Required per step | Contract §4 table | Compared with the token |
+
+Microsoft documents that a token request returns every scope already consented for that client and user, and that a
+request naming any unconsented scope shows a consent page for the whole request. So a needed scope that is missing
+from the `User.Read` token is treated as not consented, and it is **not** requested explicitly: doing so could only
+raise a consent page. Read the scopes from the token (one `GET v1.0/me` with
+`-OutputType HttpResponseMessage`, decoding the `scp` claim of the bearer token without storing or printing it; fall
+back to `(Get-MgContext).Scopes` and say so), and check that `(Get-MgContext).TenantId` and `.Account` are the
+approved ones; stop if the account differs. If the token holds write-capable scopes consented earlier, note them:
+the toolkit still sends GET only, and F5 proves it.
 
 ### F4. Run the validation (same window)
 
 ```powershell
-.\scripts\Invoke-M365ReadOnlyValidation.ps1 -ScopePath .\config\b1-scope.json -OutputDirectory .\evidence\b1-<yyyymmdd>
+.\scripts\Invoke-M365ReadOnlyValidation.ps1 -ScopePath .\config\b1-scope.json -OutputDirectory .\evidence\b1-<yyyymmdd> `
+    -GrantedScope $tokenScopes -SignedInUserPrincipalName (Get-MgContext).Account
 $LASTEXITCODE
 ```
 
 | Exit | Meaning | Action |
 |---|---|---|
-| 0 | Every step read successfully | Continue |
-| 7 | Some reads failed (usually Authorization); the others completed | Continue; the failures are findings |
+| 0 | Every attempted step read successfully. Still check `validationComplete` | Continue |
+| 7 | Some reads failed (usually Authorization) or were not attempted because the token lacks their permission; the others completed | Continue; these are findings, and the run is partial |
 | 2 | The scope file is invalid; nothing was contacted | Fix F2 |
 | 3 | Wrong tenant or no session; nothing beyond the organization record was read | Stop; check F3 |
 | 1 with `MutationDetected` | A write was sent or refused | **Stop.** Report it as an incident; do not rerun |

@@ -1,4 +1,4 @@
-# Integration contract — M365.Provisioning 0.4.0
+# Integration contract — M365.Provisioning 0.5.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
@@ -55,13 +55,14 @@ The script never signs in on its own. The caller either:
 `scripts/Invoke-M365ReadOnlyValidation.ps1` (1.1) uses the same codes for its `readOnlyValidation` record: 0
 `Succeeded`; 1 `UnexpectedError` or `MutationDetected` (a write was sent or attempted: treat it as an incident); 2
 `InvalidScope`; 3 `PreconditionFailed` (not connected, or bound to another tenant; nothing else was read); 7
-`PartiallyCompleted` (some reads failed; no write was sent).
+`PartiallyCompleted` (some reads failed, or (1.4) were not attempted because the token lacks their permission; no
+write was sent).
 
 ## 3. Envelope (schema `src/M365.Provisioning/schemas/m365-provisioning.envelope.v1.schema.json`)
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.4.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.5.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -150,6 +151,28 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
   and a readable listing is `PASS` with `complete: false`.
 - `NoRemoteMutation` is `PASS` only when `writesSent` and `writesRefused` are both 0; `requests.json` lists every
   request with its method and path (no query string).
+- (1.4) `-GrantedScope <scopes in the access token>` gates each step on the delegated permissions it needs (any one
+  member of each group; write-capable members count):
+
+  | Step | Needs |
+  |---|---|
+  | `ApplicationState`, `PermissionComparison` | `Application.Read.All` or `Directory.Read.All`, and `DelegatedPermissionGrant.Read.All` or `Directory.Read.All` |
+  | `SiteState` | `Sites.Read.All` (or `Sites.ReadWrite.All`, `Sites.Manage.All`, `Sites.FullControl.All`) |
+  | `OneDriveState` | `Files.Read.All` or `Sites.Read.All`; `Files.Read` only for `-SignedInUserPrincipalName`'s own OneDrive |
+  | `ConfigurationExport` | the application and site requirements of the scope |
+
+  A step the token cannot support gets step `status: "Blocked"`, `classification: "ScopeNotInToken"`, disposition
+  `BLOCKED`, and no request is sent for it. The record gains `grantedScopes { source, scopes }`. Without
+  `-GrantedScope` every step is attempted, as in 1.3.
+- (1.4) The scope may carry `expectedIdentities` (application `objectId`; site `siteId` and library `driveIds`;
+  OneDrive `driveId` and `folderItemIds` by path) and `pending[]` (`category`: `applications`, `sites`,
+  `siteFolders`, `oneDriveFolders`; `name`; `reason`). Identities produce `ResourceIdentity` rows: `PASS` on a match
+  (a matched library names its display name), `FAIL` when a different resource was reached, `INCONCLUSIVE` when an
+  approved library is not visible, `NOT CHECKED` when the resource was not read. Each pending entry, and each site
+  without folder paths, is a `BLOCKED` row of its own.
+- (1.4) `validationComplete` is `true` only when the exit code is 0 and no disposition is `FAIL`, `BLOCKED` or
+  `INCONCLUSIVE`. `NOT CHECKED` and `UNSUPPORTED` rows are declared exclusions and stay listed. Do not present a run
+  with `validationComplete: false` as a complete validation.
 
 ## 5. Module functions
 

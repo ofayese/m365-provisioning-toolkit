@@ -1,6 +1,6 @@
 @{
     RootModule        = 'M365.Provisioning.psm1'
-    ModuleVersion     = '0.4.0'
+    ModuleVersion     = '0.5.0'
     GUID              = '8d0f4b7e-3a52-4c51-9d0e-6f1f6c2b9a41'
     Author            = 'ITECH Development Charities'
     CompanyName       = 'ITECH Development Charities'

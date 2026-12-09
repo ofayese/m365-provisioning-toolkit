@@ -1,4 +1,4 @@
-# Stage report — B1 controlled tenant validation (preparation), 0.2.0 to 0.4.0
+# Stage report — B1 controlled tenant validation (preparation), 0.2.0 to 0.5.0
 
 For the toolkit owner and the Akole integration owner. This is the one report for this stage, updated in place.
 Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
@@ -16,6 +16,10 @@ Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run 
   `18682bb65f849e72f5f67a5dc63205203d6b5244acbe847004f41e738dd2e516`, contract 1.2. The owner accepted it as the
   current local development candidate, superseding 0.2.0 for the Akole handoff. It is not live-validated and not
   production-ready.
+- Before 0.5.0: 0.4.0 committed locally at `8972998` (contract 1.3), accepted by the owner as the current independent
+  development candidate; Akole's installed package stays 0.3.0 (contract 1.2) for the current OneDrive acceptance
+  session. The owner supplied the LiZ resource identifiers and corrected the B1 authentication assumption: a
+  `User.Read` sign-in is not proof that discovery permissions are available.
 
 ## 2. Objective and scope
 
@@ -62,6 +66,15 @@ environment was not read or touched.
 | 18 | One copy-ready local procedure `config/b1-run.ps1` (ignored): local checks, scope validation, one tenant-bound process-scoped sign-in requesting only `User.Read`, consent read from the token, the batch, sign-out in every case, zero-write verification, evidence manifest with SHA-256, sanitized summary | Implements runbook F as one batch; asks for no consent by construction |
 | 19 | Recovery tests after a partial apply; harness and analyzer cleanup (94 → 76 accepted findings, all `PSAvoidGlobalVars`) | Partial-failure recovery is TESTED: stale approval refused, re-plan only what is left, complete it |
 
+**0.5.0 (local; contract 1.4, additive):**
+
+| # | Change | Why it matters |
+|---|---|---|
+| 20 | `-GrantedScope`: the runner takes the scopes actually in the access token and does not attempt any step the token cannot support (`Blocked`, `ScopeNotInToken`, no request sent). `Files.Read` counts only for the signed-in user's own OneDrive | A sign-in is never taken as proof of permission, and no OneDrive or site is read with `User.Read` alone |
+| 21 | `expectedIdentities` in the scope: application object IDs, site ID, approved library drive ID, OneDrive drive ID and folder item ID are compared with what is read (`ResourceIdentity` PASS / FAIL / INCONCLUSIVE / NOT CHECKED); a matched drive names its library | Proves the run reached the approved resources, and resolves the library display name from the approved drive identity without guessing it |
+| 22 | `pending[]` in the scope, `LibraryFolder: BLOCKED` for a site without folder paths, and `validationComplete` | One missing identifier is BLOCKED on its own and stops nothing else; a partial run can no longer be presented as complete |
+| 23 | `config/b1-run.ps1` reads the token's `scp` claim (one recorded preflight GET), stops on an unexpected account, shows configured / consented / in-token / required separately, passes the token scopes to the runner, and records them in the evidence | Implements the corrected authentication procedure (§5.1) |
+
 ## 4. Tenant and administrative identity — DECIDED: Option B (owner, 2026-12-08)
 
 **Owner decision (recorded, active):** restricted read-only validation against the identified operational tenant
@@ -73,18 +86,24 @@ test environment; nothing in §6 may run there.
 | A | A dedicated test tenant | Read-only B1 and all of §6 (mutations) | Not chosen for B1. Still the only allowed home for §6; no tenant identified (`NOT_ESTABLISHED`) |
 | **B** | The operational tenant, **read-only**, limited to the approved resources in `config/b1-scope.json` | B1 discovery only; never §6 | **Chosen** |
 
-**Scope file status (0.4.0).** `config/b1-scope.json` (ignored by Git) validates against the schema. It holds the
-tenant ID and the initial verified domain, the approval record (`OperationalReadOnly`, reference to the Option B
-directive), and the intended administrative account's own OneDrive as the one OneDrive target. Values are kept out
-of this report. Still missing, because no approved evidence holds them and none may be invented:
+**Scope file status (0.5.0).** `config/b1-scope.json` (ignored by Git) validates against the schema. Values are kept
+out of this report. It now holds, from the owner's identifier directive: three of the four LiZ application client
+IDs with their registration object IDs (as expected identities), the LiZ site URL with its composite site ID and the
+canonical library drive ID, the administrative account's OneDrive with its drive ID, the LiZ Enterprise Knowledge
+folder and its four approved subfolders by path, and the folder's item ID. Offline checks (TESTED, decoding only):
+the OneDrive drive ID decodes to exactly the supplied personal-site, web and list IDs; the canonical SharePoint drive
+ID decodes to the supplied site and web IDs, and its list GUID is confirmed only by the live run; the shorter
+SharePoint drive value in the directive is malformed (40 bytes instead of 48) and is not used. Excluded: Archives,
+the negative-control sibling, and the synthetic gate folder (no path supplied).
 
-1. Client IDs (appId) of the four LiZ registrations: API, Web Authentication, SharePoint Sync, OneDrive Sync.
-2. The approved LiZ SharePoint site URL, the document library display name, and the knowledge folder paths in it.
-3. The path of the LiZ Enterprise Knowledge folder (and any approved descendants) relative to the OneDrive root.
-4. Optional: the exact approval time and the approver's name (the record says the time was not recorded).
+Still missing (each reported `BLOCKED` on its own through `pending[]`; nothing else is held back):
 
-Items 1–3 are non-secret and held by Akole. Until they arrive, those categories come out `BLOCKED` with the reason
-"the identifiers are missing". The signing-in account needs, at least, **Global Reader** for the Entra reads, and
+1. The client ID of LiZ SharePoint Sync.
+2. The exact numbered 01–08 knowledge folder paths in the LiZ site. The library display name is resolved in the run
+   from the approved drive ID (`ResourceIdentity` row), so only the folder paths are needed afterwards.
+3. Optional: the exact historical approval time (not recorded; `approvedUtc` carries the directive date and says so).
+
+Items 1–2 are non-secret and held by Akole. The signing-in account needs, at least, **Global Reader** for the Entra reads, and
 access to the approved site to see its libraries; application grants on sites stay `NOT CHECKED` (§5.1).
 
 ## 5. Read-only validation plan
@@ -93,17 +112,29 @@ access to the approved site to see its libraries; application grants on sites st
 
 | Scope | Used for | Admin consent required (Microsoft Learn) | Requested by default |
 |---|---|---|---|
-| `User.Read` | Sign-in; organization record for binding | No | Yes |
-| `Application.Read.All` | Applications, service principals, app role assignments | Yes (directory read) | Yes |
-| `Directory.Read.All` | Delegated grants (`oauth2PermissionGrants`); permission names | Yes | Yes |
-| `Sites.Read.All` | Sites, libraries, columns, drives | No | Yes |
-| `Files.Read.All` | Library folders, OneDrive, driveItem permissions | No | Yes |
+| `User.Read` | Sign-in; organization record for binding | No | **Only this one** |
+| `Application.Read.All` | Applications, service principals, app role assignments | Yes (directory read) | No: used only if already in the token |
+| `Directory.Read.All` (or `DelegatedPermissionGrant.Read.All`) | Delegated grants (`oauth2PermissionGrants`); permission names | Yes | No: used only if already in the token |
+| `Sites.Read.All` | Sites, libraries, columns, drives | No | No: used only if already in the token |
+| `Files.Read.All` (`Files.Read`: own OneDrive only) | Library folders, OneDrive, driveItem permissions | No | No: used only if already in the token |
 | `Sites.FullControl.All` | Reading application grants on **sites and lists** | Yes, and a high privilege | **No.** Without it, those grants are reported `NOT CHECKED`, never "none" |
 
 **Consent requirements.** `Connect-MgGraph` signs in through the *Microsoft Graph Command Line Tools* client. If
 that client does not already hold a scope in the tenant, sign-in shows a consent prompt. Accepting it creates a
 grant (with "on behalf of your organization", tenant-wide admin consent), and that is a tenant change. **New
 consent is not authorized: cancel any prompt** and report which scope it asked for. Check first (step 0).
+
+**Authentication determination (0.5.0; REVIEWED against Microsoft Learn, not yet TESTED in this tenant).** Four things
+are kept apart: permissions configured on a client (Microsoft Graph Command Line Tools has none fixed; it requests
+per sign-in), permissions previously consented (consent records, not read: `NOT CHECKED`), permissions **in the
+current access token** (its `scp` claim), and permissions each step requires (contract §4). Microsoft documents that
+a token request returns all scopes already consented for that client and resource, whatever was requested, and that
+a request naming any unconsented scope shows a consent page for the whole request. Therefore: an already consented
+scope needs no explicit request (it is in the `User.Read` token), and a scope missing from that token would raise a
+consent page if requested. The run requests `User.Read` only, reads the token's `scp` claim, and the runner
+does not attempt any step the token cannot support (`BLOCKED`, no request sent). A successful sign-in is never
+treated as proof that application, site or OneDrive discovery is available. If the live token shows otherwise (for
+example a consented scope missing from it), that is a finding for §5.5, not a reason to request more.
 
 ### 5.2 Procedure and scope file
 
@@ -115,7 +146,10 @@ It is not repeated here.
 §4, and validates. An earlier placeholder version was TESTED to fail closed (exit 2, 0 requests, no files). The
 copy-ready batch is `config/b1-run.ps1` (also ignored; it names the tenant). It was rehearsed against the fake Graph
 with a synthetic tenant: exit 0, 3 GET requests, 0 writes, dispositions PASS 5, BLOCKED 3 (applications, site, plan:
-no identifiers), UNSUPPORTED 2. It requires a clean, committed working tree. The `config/` directory was created inside the project, at the location the project's `.gitignore` and
+no identifiers), UNSUPPORTED 2. 0.5.0 rehearsal with the completed scope's structure (synthetic tenant and domain) and a
+token holding only `User.Read`: exit 7, 2 GET requests (both the organization record), 0 writes; PASS 4 (binding 3,
+no mutation), BLOCKED 17 (every application, site, OneDrive and folder step, export, plan, both pending items, site
+folders), NOT CHECKED 7 (identities not read), UNSUPPORTED 2; `validationComplete` false. It requires a clean, committed working tree. The `config/` directory was created inside the project, at the location the project's `.gitignore` and
 runbooks already designate; no new workspace root was created.
 
 ### 5.3 What can create or modify anything
@@ -148,11 +182,14 @@ The plan in `plan.json` lists what an apply *would* do. For an adopted applicati
 
 ### 5.5 Results
 
-**NOT RUN.** A partial run is unblocked: the owner can run `config/b1-run.ps1` now. It covers tenant binding,
-session, consent from the token, the OneDrive of the signing-in account (metadata only; the knowledge folder path is
-missing) and the zero-write proof. The LiZ applications, site, library, folders and the plan stay `BLOCKED` until Akole
-supplies the §4 identifiers. Smallest resolving actions: Akole sends items 1–3 of §4 (the agent adds them and
-re-validates), then the owner runs the procedure and names the evidence folder. Every toolkit result in
+**NOT RUN.** The run is unblocked except for the two §4 items. `config/b1-run.ps1` now covers tenant binding, the
+actual account, the token's actual permissions, three LiZ applications (state, requested versus granted, object ID
+identity), the LiZ site (libraries, columns, site ID and approved drive identity, library name resolution), the
+OneDrive and the LiZ Enterprise Knowledge folder with four subfolders (drive and item identity, caller-dependent
+permission summaries), export and plan, and the zero-write proof. What actually runs depends on the scopes in the
+token: anything it cannot support is `BLOCKED` with no request sent. LiZ SharePoint Sync and the 01–08 site folders
+stay `BLOCKED` until Akole supplies them. A run with any `BLOCKED`, `FAIL` or `INCONCLUSIVE` item reports
+`validationComplete: false` and is a partial B1 run, not a complete validation. Every toolkit result in
 this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
 
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
@@ -295,6 +332,22 @@ See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licen
 
 ## 10. Akole integration (portable, local)
 
+**Package record, 0.4.0 (prepared locally for verification; not transferred).**
+
+| Field | Value |
+|---|---|
+| Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.4.0.zip` (ignored by Git) |
+| Size | 87,628 bytes |
+| SHA-256 | `8bcf1d4b7be11f9aea59599e4e4980c8075ea053f1916b9bf3cecedc4f0ffb3f` |
+| Source commit | `8972998430ee02c2d1816e1e15c79057ce1372f1` (clean tree) |
+| Contract | 1.3 |
+| Reproducibility | A second build into another directory gave the same SHA-256 (TESTED) |
+| Manifest | 32 files, every SHA-256 matches, no unlisted file (TESTED); same check passes for 0.3.0 |
+| Compatibility with 0.3.0 | Same 32 paths. Module code (`Public`, `Private`) and all schemas byte-identical. Changed: `scripts/Invoke-M365ReadOnlyValidation.ps1` (adds `dispositions`, `dispositionCounts`), `M365.Provisioning.psd1` (version), `CHANGELOG.md`, `docs/integration-contract.md`, `docs/runbooks.md`. No breaking change for a module consumer |
+
+Akole keeps 0.3.0 installed until the current OneDrive and initial LiZ acceptance session ends. 0.5.0 (contract 1.4)
+is not packaged; the B1 run uses the committed working tree, not a package.
+
 Contract §10: build the package from a committed revision, then pin the version and SHA-256, verify
 `package-manifest.json`, extract it to a versioned vendor directory, and call `scripts/Invoke-M365Setup.ps1` or import
 the module. No remote publication is needed. The toolkit stays application-independent: LiZ appears only in Akole's
@@ -343,11 +396,12 @@ configuration.
 
 ## 13. Decision and next authorized boundary
 
-- **Decision:** 0.3.0 (`11b6e0d`, package SHA-256 `18682bb6…e516`) is the accepted local development candidate and
-  the Akole handoff. 0.4.0 is local development on top of it (additive contract 1.3) and is not packaged for
-  handoff without owner approval. Neither is live-validated or approved for operational mutations.
-- **Next boundary:** Akole supplies the §4 identifiers; the agent completes and re-validates the scope file; the
-  owner runs `config/b1-run.ps1` (runbook F as one batch) and names the evidence folder; the agent records sanitized
-  results in §5.5. A partial run before the identifiers arrive is allowed and useful. No consent, no apply and no
+- **Decision:** 0.3.0 (`11b6e0d`, package SHA-256 `18682bb6…e516`, contract 1.2) stays Akole's installed package.
+  0.4.0 (`8972998`, contract 1.3) is the owner-accepted independent candidate, packaged locally for verification
+  only (§10). 0.5.0 (contract 1.4, additive) corrects the B1 authentication assumption and adds identity checks; it
+  is what `config/b1-run.ps1` runs. None is live-validated or approved for operational mutations.
+- **Next boundary:** the owner runs `config/b1-run.ps1` (runbook F as one batch) and names the evidence folder; the
+  agent records sanitized results in §5.5. Akole's two §4 items can follow; the agent then adds them, re-validates
+  and the owner reruns only if needed. No consent, no apply and no
   grant is part of that boundary. §6 needs a non-operational tenant and its own approval. B2 (license) and B3
   (remote) remain open owner decisions.

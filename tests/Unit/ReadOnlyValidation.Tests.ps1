@@ -201,7 +201,7 @@ Describe 'Invoke-M365ReadOnlyValidation.ps1' {
         # cmdlet, so no run can authenticate or reach Microsoft 365.
         $script:wrapper = Join-Path $TestDrive 'Invoke-Runner.ps1'
         Set-Content -LiteralPath $script:wrapper -Encoding utf8 -Value @'
-param([string]$Scenario, [string]$ScopePath, [string]$OutputDirectory)
+param([string]$Scenario, [string]$ScopePath, [string]$OutputDirectory, [string]$GrantedScope, [string]$SignedIn)
 . $env:TK_HARNESS
 Reset-TkGraph
 Add-TkBaselineRouteSet
@@ -210,16 +210,23 @@ Add-TkRoute -Pattern '^v1\.0/servicePrincipals/sp-graph\?' -Response @{ id = 'sp
 Add-TkRoute -Pattern '^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive' -Response @{ id = 'od-1'; driveType = 'business' }
 Add-TkRoute -Pattern '^v1\.0/drives/(od-1|drive-qr)/root:/' -Status 404
 if ($Scenario -eq 'SiteForbidden') { Add-TkRoute -Pattern '^v1\.0/sites/site-fin/lists\?' -Status 403 }
+if ($Scenario -eq 'OneDriveFolder') {
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/root:/Connector/Shared\?' -Response @{ id = 'item-cs'; name = 'Shared'; folder = @{ childCount = 0 } }
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/items/item-cs/permissions$' -Response @{ value = @() }
+}
 function global:Invoke-MgGraphRequest { param($Method, $Uri, $Body, $ContentType, $ErrorAction) Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
 function global:Get-MgContext { New-TkContext }
 function global:Connect-MgGraph { throw 'Connect-MgGraph is not allowed in tests.' }
-& $env:TK_RUNNER -ScopePath $ScopePath -OutputDirectory $OutputDirectory -Quiet
+$extra = @{}
+if ($PSBoundParameters.ContainsKey('GrantedScope')) { $extra.GrantedScope = @($GrantedScope -split ',' | Where-Object { $_ }) }
+if ($SignedIn) { $extra.SignedInUserPrincipalName = $SignedIn }
+& $env:TK_RUNNER -ScopePath $ScopePath -OutputDirectory $OutputDirectory -Quiet @extra
 $code = $LASTEXITCODE
 Set-Content -LiteralPath (Join-Path $OutputDirectory 'fake-calls.json') -Value (ConvertTo-Json -InputObject @($global:TkGraph.Calls | ForEach-Object { @{ method = $_.Method; uri = $_.Uri } }) -Depth 5)
 exit $code
 '@
         function script:Invoke-Runner {
-            param([hashtable]$Scope, [string]$Scenario = 'Default')
+            param([hashtable]$Scope, [string]$Scenario = 'Default', [string[]]$GrantedScope, [string]$SignedIn)
             $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $null = New-Item -ItemType Directory -Path $dir
             $scopePath = Join-Path $dir 'scope.json'
@@ -227,7 +234,10 @@ exit $code
             $out = Join-Path $dir 'out'
             $env:TK_HARNESS = (Resolve-Path "$PSScriptRoot/../TestHarness.ps1").Path
             $env:TK_RUNNER = $script:runner
-            $null = & pwsh -NoProfile -NonInteractive -File $script:wrapper -Scenario $Scenario -ScopePath $scopePath -OutputDirectory $out 2>&1
+            $extra = @()
+            if ($PSBoundParameters.ContainsKey('GrantedScope')) { $extra += '-GrantedScope', ($GrantedScope -join ',') }
+            if ($SignedIn) { $extra += '-SignedIn', $SignedIn }
+            $null = & pwsh -NoProfile -NonInteractive -File $script:wrapper -Scenario $Scenario -ScopePath $scopePath -OutputDirectory $out @extra 2>&1
             $code = $LASTEXITCODE
             $record = if (Test-Path (Join-Path $out 'validation.json')) { Get-Content (Join-Path $out 'validation.json') -Raw | ConvertFrom-Json } else { $null }
             $calls = if (Test-Path (Join-Path $out 'fake-calls.json')) { @(Get-Content (Join-Path $out 'fake-calls.json') -Raw | ConvertFrom-Json) } else { @() }
@@ -313,6 +323,77 @@ exit $code
         ($r.Record.steps | Where-Object step -eq 'PermissionComparison').status | Should -Be 'Succeeded'
         $r.Record.requestAudit.writesSent | Should -Be 0
         ($r.Record.dispositions | Where-Object item -eq 'SiteState').disposition | Should -Be 'BLOCKED' -Because 'a refused read is never reported as absent or empty'
+    }
+
+    It 'sends no request for a step whose permission is not in the token, and records it BLOCKED (0.5.0)' {
+        $r = Invoke-Runner -Scope (New-Scope) -GrantedScope 'User.Read', 'Files.Read.All'
+        $r.ExitCode | Should -Be 7
+        $r.Record.status | Should -Be 'PartiallyCompleted'
+        $r.Record.validationComplete | Should -BeFalse
+        @($r.Record.grantedScopes.scopes) | Should -Be @('Files.Read.All', 'User.Read')
+        foreach ($name in 'ApplicationState', 'PermissionComparison', 'SiteState', 'ConfigurationExport') {
+            $step = @($r.Record.steps | Where-Object step -eq $name)[0]
+            $step.status | Should -Be 'Blocked'
+            $step.classification | Should -Be 'ScopeNotInToken'
+            ($r.Record.dispositions | Where-Object { $_.item -eq $name -and $_.disposition -eq 'BLOCKED' }) | Should -Not -BeNullOrEmpty
+        }
+        ($r.Record.dispositions | Where-Object item -eq 'ChangePlan').disposition | Should -Be 'BLOCKED'
+        @($r.Calls | Where-Object { $_.uri -match '^v1\.0/(applications|servicePrincipals|oauth2PermissionGrants|sites)' }) | Should -BeNullOrEmpty -Because 'a step the token cannot support is never attempted'
+        ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Succeeded'
+        ($r.Record.dispositions | Where-Object item -eq 'NoRemoteMutation').disposition | Should -Be 'PASS'
+    }
+
+    It 'does not read a OneDrive with User.Read alone, and accepts Files.Read only for the signed-in account (0.5.0)' {
+        $scope = New-Scope
+        $scope.applications = @(); $scope.sites = @()
+        $scope.oneDrive[0].folders = @()
+        $r = Invoke-Runner -Scope $scope -GrantedScope 'User.Read'
+        ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Blocked'
+        @($r.Calls | Where-Object uri -match '/drive') | Should -BeNullOrEmpty
+        $r = Invoke-Runner -Scope $scope -GrantedScope 'User.Read', 'Files.Read' -SignedIn 'someone.else@contoso.onmicrosoft.com'
+        ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Blocked'
+        $r = Invoke-Runner -Scope $scope -GrantedScope 'User.Read', 'Files.Read' -SignedIn 'Analyst@contoso.onmicrosoft.com'
+        ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Succeeded'
+    }
+
+    It 'compares read resources with the approved identities: match PASS, mismatch FAIL, invisible INCONCLUSIVE (0.5.0)' {
+        $scope = New-Scope
+        $scope.oneDrive[0].folders = @('Connector/Shared')
+        $scope.expectedIdentities = @{
+            applications = @{ $script:appId = @{ objectId = 'app-object-2' } }
+            sites        = @{ 'https://contoso.sharepoint.com/sites/finance' = @{ siteId = 'site-fin'; driveIds = @('drive-qr', 'drive-not-visible') } }
+            oneDrive     = @{ 'analyst@contoso.onmicrosoft.com' = @{ driveId = 'od-1'; folderItemIds = @{ 'Connector/Shared' = 'item-cs' } } }
+        }
+        $r = Invoke-Runner -Scope $scope -Scenario OneDriveFolder
+        $identity = @($r.Record.dispositions | Where-Object item -eq 'ResourceIdentity')
+        $identity.Count | Should -Be 6
+        @($identity | Where-Object disposition -eq 'PASS').Count | Should -Be 5
+        ($identity | Where-Object target -match 'drive-no').disposition | Should -Be 'INCONCLUSIVE'
+        ($identity | Where-Object { $_.target -match 'approved library' -and $_.disposition -eq 'PASS' }).reason | Should -Match "Quarterly Reports"
+
+        $scope.expectedIdentities.applications[$script:appId].objectId = 'another-object'
+        $scope.expectedIdentities.oneDrive['analyst@contoso.onmicrosoft.com'].driveId = 'od-other'
+        $r = Invoke-Runner -Scope $scope -Scenario OneDriveFolder
+        $identity = @($r.Record.dispositions | Where-Object item -eq 'ResourceIdentity')
+        ($identity | Where-Object target -match 'registration object').disposition | Should -Be 'FAIL'
+        ($identity | Where-Object target -match 'OneDrive drive ID').disposition | Should -Be 'FAIL'
+        $r.Record.validationComplete | Should -BeFalse
+        @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
+    }
+
+    It 'reports each pending identifier and each site without folder paths as BLOCKED, and still reads the rest (0.5.0)' {
+        $scope = New-Scope
+        $scope.sites[0].folders = @()
+        $scope.pending = @(
+            @{ category = 'applications'; name = 'Sync application'; reason = 'client ID not supplied' }
+            @{ category = 'siteFolders'; name = 'Knowledge folders 01-08'; reason = 'exact folder paths not supplied' })
+        $r = Invoke-Runner -Scope $scope
+        $r.ExitCode | Should -Be 0
+        $r.Record.validationComplete | Should -BeFalse -Because 'a run with blocked items is not a complete validation'
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'ApplicationState' -and $_.target -eq 'Sync application' }).disposition | Should -Be 'BLOCKED'
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryFolder' -and $_.target -eq 'Knowledge folders 01-08' }).disposition | Should -Be 'BLOCKED'
+        ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryFolder' -and $_.target -match 'sites/finance' }).disposition | Should -Be 'BLOCKED'
+        ($r.Record.steps | Where-Object step -eq 'PermissionComparison').status | Should -Be 'Succeeded'
     }
 }
 

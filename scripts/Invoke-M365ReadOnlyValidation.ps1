@@ -22,6 +22,14 @@ Order of work:
   8. Dispositions: one row per item (PASS, FAIL, BLOCKED, NOT CHECKED, UNSUPPORTED, INCONCLUSIVE) with the reason,
      and their counts. A refused read is BLOCKED and a 404 is INCONCLUSIVE; neither is reported as "none".
 
+  9. (0.5.0) Identities: each read resource is compared with scope.expectedIdentities (ResourceIdentity rows), and
+     each scope.pending entry is reported BLOCKED on its own. validationComplete is true only when nothing is FAIL,
+     BLOCKED or INCONCLUSIVE.
+
+With -GrantedScope (the scopes in the session's access token), a step whose permission the token lacks is not
+attempted and no request is sent for it: it is recorded as Blocked (ScopeNotInToken). A successful sign-in is never
+taken as proof that the discovery permissions are available.
+
 Each step is recorded; one failed read does not stop the others. Output, all under -OutputDirectory:
   validation.json   the run record (kind 'readOnlyValidation'), also written to stdout unless -Quiet
   export.json       the exported adoption configuration (step 6)
@@ -30,8 +38,8 @@ Each step is recorded; one failed read does not stop the others. Output, all und
 These files name real tenants, users and resources: keep them under evidence/ (ignored by Git).
 
 Exit codes: 0 every step succeeded and no write was sent; 2 invalid scope or arguments; 3 not connected or tenant
-binding failed; 7 at least one read step failed (no write was sent); 1 unexpected error, or any write was sent or
-attempted (treat as an incident).
+binding failed; 7 at least one read step failed or was not attempted for lack of a permission (no write was sent);
+1 unexpected error, or any write was sent or attempted (treat as an incident).
 
 .EXAMPLE
 Connect-MgGraph -TenantId <tenant-id> -Scopes User.Read,Application.Read.All,Directory.Read.All,Sites.Read.All,Files.Read.All -NoWelcome
@@ -41,6 +49,12 @@ Connect-MgGraph -TenantId <tenant-id> -Scopes User.Read,Application.Read.All,Dir
 param(
     [Parameter(Mandatory)][string]$ScopePath,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    # (0.5.0) The delegated scopes actually present in the session's access token (its 'scp' claim). When given,
+    # a step whose required permission is absent is not attempted: it is recorded as Blocked (ScopeNotInToken)
+    # and no request is sent for it. When omitted, every step is attempted, as before.
+    [string[]]$GrantedScope,
+    # (0.5.0) The signed-in account. Used only to accept Files.Read for that account's own OneDrive.
+    [string]$SignedInUserPrincipalName,
     [switch]$Quiet
 )
 
@@ -52,8 +66,28 @@ $record = [ordered]@{
     schemaVersion = '1.0'; kind = 'readOnlyValidation'; tool = 'M365.Provisioning'; toolVersion = $null
     correlationId = $correlationId; status = 'UnexpectedError'; exitCode = 1; message = $null
     startedUtc = $started.ToString('o'); completedUtc = $null
-    scope = $null; tenantBinding = @(); session = $null; steps = $steps; requestAudit = $null
-    dispositions = @(); dispositionCounts = $null; files = [ordered]@{}
+    scope = $null; tenantBinding = @(); session = $null; grantedScopes = $null; steps = $steps; requestAudit = $null
+    dispositions = @(); dispositionCounts = $null; validationComplete = $false; files = [ordered]@{}
+}
+
+# (0.5.0) Delegated permissions each step needs, as groups that must all be satisfied by at least one of their
+# members (Microsoft Graph v1.0 permission tables; write-capable members are listed because they include read).
+$directoryRead = 'Directory.Read.All', 'Directory.ReadWrite.All', 'Directory.AccessAsUser.All'
+$scopeRequirement = @{
+    Application = @(
+        (@('Application.Read.All', 'Application.ReadWrite.All') + $directoryRead),
+        (@('DelegatedPermissionGrant.Read.All', 'DelegatedPermissionGrant.ReadWrite.All') + $directoryRead))
+    Site        = @(, @('Sites.Read.All', 'Sites.ReadWrite.All', 'Sites.Manage.All', 'Sites.FullControl.All'))
+    OneDrive    = @(, @('Files.Read.All', 'Files.ReadWrite.All', 'Sites.Read.All', 'Sites.ReadWrite.All', 'Sites.Manage.All', 'Sites.FullControl.All'))
+}
+
+function Get-MissingScopeGroup {
+    # The requirement groups the token does not satisfy; empty when every group has a member in the token.
+    param([object[]]$Requirement, [string[]]$Granted, [string[]]$AlsoAccepted = @())
+    , @(foreach ($group in $Requirement) {
+            $accepted = @($group) + @($AlsoAccepted)
+            if (-not @($accepted | Where-Object { $Granted -contains $_ }).Count) { , @($group) }
+        })
 }
 
 function Write-ValidationRecord {
@@ -89,7 +123,15 @@ function Get-ValidationDisposition {
         foreach ($pair in @(@{ Name = 'applications'; Item = 'ApplicationState' }, @{ Name = 'sites'; Item = 'SiteState' }, @{ Name = 'oneDrive'; Item = 'OneDriveState' })) {
             if (-not @($Scope.($pair.Name) | Where-Object { $_ }).Count) { & $add $pair.Item '(none approved)' 'BLOCKED' "The scope lists no approved $($pair.Name); the identifiers are missing." $null }
         }
+        foreach ($item in @($Scope.pending | Where-Object { $_ })) {
+            $pendingItem = @{ applications = 'ApplicationState'; sites = 'SiteState'; siteFolders = 'LibraryFolder'; oneDriveFolders = 'OneDriveFolder' }["$($item.category)"]
+            & $add $pendingItem "$($item.name)" 'BLOCKED' "Identifier not supplied: $($item.reason)" $null
+        }
+        foreach ($site in @($Scope.sites | Where-Object { $_ -and -not @($_.folders | Where-Object { $_ }).Count })) {
+            & $add 'LibraryFolder' "$($site.url)" 'BLOCKED' 'The scope lists no approved folder paths for this site (library name and exact folder paths not supplied); no folder was read.' $null
+        }
         foreach ($step in @($Record.steps)) {
+            if ($step.status -eq 'Blocked') { & $add $step.step $step.target 'BLOCKED' "$($step.message)" $null; continue }
             if ($step.status -eq 'Failed') {
                 if ($step.classification -eq 'Authorization') { & $add $step.step $step.target 'BLOCKED' 'Refused for this session (missing scope or rights). Not evidence of absence.' $null }
                 else { & $add $step.step $step.target 'FAIL' "$($step.classification) $($step.message)".Trim() $null }
@@ -119,8 +161,11 @@ function Get-ValidationDisposition {
                 default { & $add $step.step $step.target 'PASS' 'Read completed.' $null }
             }
         }
+        $export = @($Record.steps | Where-Object step -eq 'ConfigurationExport') | Select-Object -First 1
+        if ($export -and $export.status -in 'Blocked', 'Failed') { & $add 'ChangePlan' 'export.json' 'BLOCKED' 'Not planned: the configuration export did not complete.' $null }
         if ($Scope.exportAndPlan -eq $false) { & $add 'ChangePlan' 'export.json' 'NOT CHECKED' 'exportAndPlan is false in the scope.' $null }
         elseif (-not (@($Scope.applications).Count + @($Scope.sites).Count)) { & $add 'ChangePlan' 'export.json' 'BLOCKED' 'No approved application or site to export and plan.' $null }
+        foreach ($row in @(Get-IdentityDisposition -Record $Record -Scope $Scope)) { $rows.Add($row) }
     }
     & $add 'SynchronizationValidation' 'consumer' 'UNSUPPORTED' 'Owned by the consumer with its runtime identity (contract section 11).' $null
     & $add 'EmployeeAuthorizationValidation' 'consumer' 'UNSUPPORTED' 'Owned by the consumer against an administrator view (contract section 11).' $null
@@ -131,10 +176,75 @@ function Get-ValidationDisposition {
     , $rows.ToArray()
 }
 
+function Get-IdentityDisposition {
+    <#
+    (0.5.0) Compares what was read with scope.expectedIdentities. PASS: the approved identifier matches. FAIL: the
+    scope reached a different resource than the one approved. INCONCLUSIVE: the approved library is not among those
+    visible to this session. NOT CHECKED: the resource was not read in this run, so nothing could be compared.
+    #>
+    param([Parameter(Mandatory)][Collections.IDictionary]$Record, $Scope)
+    $expected = $Scope.expectedIdentities
+    if (-not $expected) { return }
+    $row = { param($Target, $Disposition, $Reason) [pscustomobject][ordered]@{ item = 'ResourceIdentity'; target = $Target; disposition = $Disposition; reason = $Reason; complete = $null } }
+    $readStep = { param($Name, $Target) @($Record.steps | Where-Object { $_.step -eq $Name -and $_.target -eq $Target -and $_.status -eq 'Succeeded' }) | Select-Object -First 1 }
+    $same = { param($A, $B) "$A".Trim().ToLowerInvariant() -eq "$B".Trim().ToLowerInvariant() }
+
+    foreach ($property in @($expected.applications.PSObject.Properties)) {
+        $target = "application $($property.Name) registration object"
+        $step = & $readStep 'ApplicationState' $property.Name
+        if (-not $step) { & $row $target 'NOT CHECKED' 'The application was not read in this run.'; continue }
+        if (& $same $step.result.application.id $property.Value.objectId) { & $row $target 'PASS' 'Registration object ID matches the approved value.' }
+        else { & $row $target 'FAIL' 'Registration object ID differs from the approved value: a different registration was reached.' }
+    }
+    foreach ($property in @($expected.sites.PSObject.Properties)) {
+        $step = & $readStep 'SiteState' $property.Name
+        if ($property.Value.siteId) {
+            $target = "$($property.Name) site ID"
+            if (-not $step) { & $row $target 'NOT CHECKED' 'The site was not read in this run.' }
+            elseif (& $same $step.result.id $property.Value.siteId) { & $row $target 'PASS' 'Site ID matches the approved value.' }
+            else { & $row $target 'FAIL' 'Site ID differs from the approved value: a different site was reached.' }
+        }
+        foreach ($driveId in @($property.Value.driveIds | Where-Object { $_ })) {
+            $target = "$($property.Name) approved library (drive $($driveId.Substring(0, [Math]::Min(8, $driveId.Length)))...)"
+            if (-not $step) { & $row $target 'NOT CHECKED' 'The site was not read in this run.'; continue }
+            $library = @($step.result.libraries | Where-Object { & $same $_.driveId $driveId }) | Select-Object -First 1
+            if ($library) { & $row $target 'PASS' "Approved drive found; library display name '$($library.name)'." }
+            else { & $row $target 'INCONCLUSIVE' 'The approved drive is not among the libraries visible to this session. Not proof that it is absent.' }
+        }
+    }
+    foreach ($property in @($expected.oneDrive.PSObject.Properties)) {
+        $upn = $property.Name
+        $steps = @($Record.steps | Where-Object { $_.step -eq 'OneDriveState' -and ($_.target -eq $upn -or $_.target.StartsWith("${upn}:/")) -and $_.status -eq 'Succeeded' -and $_.result.provisioned })
+        if ($property.Value.driveId) {
+            $target = "$upn OneDrive drive ID"
+            if (-not $steps) { & $row $target 'NOT CHECKED' 'The OneDrive was not read in this run.' }
+            elseif (@($steps | Where-Object { -not (& $same $_.result.driveId $property.Value.driveId) }).Count) { & $row $target 'FAIL' 'Drive ID differs from the approved value: a different OneDrive was reached.' }
+            else { & $row $target 'PASS' 'Drive ID matches the approved value.' }
+        }
+        foreach ($folder in @($property.Value.folderItemIds.PSObject.Properties)) {
+            $target = "${upn}:/$($folder.Name) item ID"
+            $step = @($steps | Where-Object target -eq "${upn}:/$($folder.Name)") | Select-Object -First 1
+            if (-not $step -or -not $step.result.folder) { & $row $target 'NOT CHECKED' 'The folder was not read in this run.' }
+            elseif (& $same $step.result.folder.itemId $folder.Value) { & $row $target 'PASS' 'Folder item ID matches the approved value.' }
+            else { & $row $target 'FAIL' 'Folder item ID differs from the approved value: a different folder was reached.' }
+        }
+    }
+}
+
 function Invoke-ValidationStep {
-    # Runs one read step and records it. NotFound is a result, not a failure.
-    param([string]$Name, [string]$Target, [scriptblock]$Action)
+    # Runs one read step and records it. NotFound is a result, not a failure. With -GrantedScope, a step whose
+    # requirement the token does not meet is recorded as Blocked and its action never runs (no request is sent).
+    param([string]$Name, [string]$Target, [scriptblock]$Action, [object[]]$Requires, [string[]]$AlsoAccepted = @())
     $entry = [ordered]@{ step = $Name; target = $Target; status = 'Succeeded'; classification = $null; message = $null; result = $null }
+    if ($null -ne $script:grantedScopeSet -and $Requires) {
+        $missing = Get-MissingScopeGroup -Requirement $Requires -Granted $script:grantedScopeSet -AlsoAccepted $AlsoAccepted
+        if ($missing.Count) {
+            $entry.status = 'Blocked'; $entry.classification = 'ScopeNotInToken'
+            $entry.message = 'Not attempted: the session token carries none of ' + (($missing | ForEach-Object { '(' + ($_ -join ' | ') + ')' }) -join ' and ') + '. No request was sent.'
+            $steps.Add([pscustomobject]$entry)
+            return
+        }
+    }
     try {
         $entry.result = & $Action
         if ($null -eq $entry.result) { $entry.status = 'NotFound' }
@@ -152,6 +262,8 @@ try {
     Import-Module (Join-Path $PSScriptRoot '../src/M365.Provisioning/M365.Provisioning.psd1') -Force
     $record.toolVersion = "$((Get-Module M365.Provisioning).Version)"
     $null = Get-M365ProvisioningRequestAudit -Reset
+    $script:grantedScopeSet = if ($PSBoundParameters.ContainsKey('GrantedScope')) { [string[]]@($GrantedScope | Where-Object { $_ } | Sort-Object -Unique) } else { $null }
+    if ($null -ne $script:grantedScopeSet) { $record.grantedScopes = [ordered]@{ source = 'caller (access token scp claim)'; scopes = $script:grantedScopeSet } }
 
     # 1. Scope.
     $schema = Join-Path $PSScriptRoot '../src/M365.Provisioning/schemas/m365-provisioning.validation-scope.v1.schema.json'
@@ -180,19 +292,24 @@ try {
         $record.session = (Get-M365TenantDiscovery).session
 
         # 3-5. Approved targets only.
+        $appRequirement = $scopeRequirement.Application
+        $siteRequirement = $scopeRequirement.Site
         foreach ($appId in @($scope.applications | Where-Object { $_ })) {
-            Invoke-ValidationStep -Name 'ApplicationState' -Target $appId -Action { Get-M365ApplicationState -AppId $appId }
-            Invoke-ValidationStep -Name 'PermissionComparison' -Target $appId -Action { Compare-M365ApplicationPermission -AppId $appId }
+            Invoke-ValidationStep -Name 'ApplicationState' -Target $appId -Requires $appRequirement -Action { Get-M365ApplicationState -AppId $appId }
+            Invoke-ValidationStep -Name 'PermissionComparison' -Target $appId -Requires $appRequirement -Action { Compare-M365ApplicationPermission -AppId $appId }
         }
         foreach ($site in @($scope.sites | Where-Object { $_ })) {
-            Invoke-ValidationStep -Name 'SiteState' -Target $site.url -Action { Get-M365SiteState -Url $site.url -FolderPath @($site.folders | Where-Object { $_ }) }
+            Invoke-ValidationStep -Name 'SiteState' -Target $site.url -Requires $siteRequirement -Action { Get-M365SiteState -Url $site.url -FolderPath @($site.folders | Where-Object { $_ }) }
         }
         foreach ($drive in @($scope.oneDrive | Where-Object { $_ })) {
             $folders = @($drive.folders | Where-Object { $_ })
             if (-not $folders) { $folders = @($null) }
+            # Files.Read covers the signed-in user's own OneDrive only (Microsoft Graph 'Get drive').
+            $own = $SignedInUserPrincipalName -and $drive.userPrincipalName -ieq $SignedInUserPrincipalName
+            $alsoAccepted = if ($own) { @('Files.Read', 'Files.ReadWrite') } else { @() }
             foreach ($folder in $folders) {
                 $target = if ($folder) { "$($drive.userPrincipalName):/$folder" } else { $drive.userPrincipalName }
-                Invoke-ValidationStep -Name 'OneDriveState' -Target $target -Action {
+                Invoke-ValidationStep -Name 'OneDriveState' -Target $target -Requires $scopeRequirement.OneDrive -AlsoAccepted $alsoAccepted -Action {
                     if ($folder) { Get-M365OneDriveFolderState -UserPrincipalName $drive.userPrincipalName -FolderPath $folder }
                     else { Get-M365OneDriveFolderState -UserPrincipalName $drive.userPrincipalName }
                 }
@@ -204,7 +321,8 @@ try {
         if ($scope.exportAndPlan -ne $false -and $exportable) {
             $exportPath = Join-Path $OutputDirectory 'export.json'
             $planPath = Join-Path $OutputDirectory 'plan.json'
-            Invoke-ValidationStep -Name 'ConfigurationExport' -Target 'approved applications and sites' -Action {
+            $exportRequirement = @(if (@($scope.applications).Count) { $appRequirement }) + @(if (@($scope.sites).Count) { $siteRequirement })
+            Invoke-ValidationStep -Name 'ConfigurationExport' -Target 'approved applications and sites' -Requires $exportRequirement -Action {
                 $config = Export-M365ProvisioningConfiguration -TenantId $scope.tenantId -ApplicationAppId @($scope.applications | Where-Object { $_ }) -SiteUrl @($scope.sites.url | Where-Object { $_ }) -OutputPath $exportPath
                 $record.files.export = $exportPath
                 [ordered]@{ applications = @($config.applications).Count; sites = @($config.sites).Count }
@@ -224,7 +342,8 @@ try {
         }
 
         $failed = @($steps | Where-Object status -eq 'Failed').Count
-        if ($failed) { $record.status = 'PartiallyCompleted'; $record.exitCode = 7; $record.message = "$failed read step(s) failed; see steps." }
+        $blocked = @($steps | Where-Object status -eq 'Blocked').Count
+        if ($failed -or $blocked) { $record.status = 'PartiallyCompleted'; $record.exitCode = 7; $record.message = "$failed read step(s) failed and $blocked not attempted (permission not in the token); see steps." }
         else { $record.status = 'Succeeded'; $record.exitCode = 0; $record.message = 'Every read step completed.' }
     }
 }
@@ -254,6 +373,9 @@ if ($record.scope) {
     $counts = [ordered]@{}
     foreach ($name in 'PASS', 'FAIL', 'BLOCKED', 'NOT CHECKED', 'UNSUPPORTED', 'INCONCLUSIVE') { $counts[$name] = @($record.dispositions | Where-Object disposition -eq $name).Count }
     $record.dispositionCounts = $counts
+    # Complete only when nothing is FAIL, BLOCKED or INCONCLUSIVE. NOT CHECKED and UNSUPPORTED rows are declared
+    # exclusions of this run (for example site grants without Sites.FullControl.All) and stay listed.
+    $record.validationComplete = ($record.exitCode -eq 0) -and -not ($counts.FAIL + $counts.BLOCKED + $counts.INCONCLUSIVE)
 }
 
 Write-ValidationRecord -Record $record -Directory $OutputDirectory -NoOutput:$Quiet

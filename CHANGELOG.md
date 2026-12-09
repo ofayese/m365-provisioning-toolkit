@@ -3,7 +3,33 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
-## 0.4.0 — unreleased (local branch `feature/foundation`)
+## 0.5.0 — unreleased (local branch `feature/foundation`)
+
+Integration contract 1.4 (additive). Configuration and envelope schemas are unchanged; the validation-scope schema
+1.0 gains two optional properties. Module functions are unchanged. 0.3.0 remains Akole's installed package; 0.4.0 is
+packaged locally for verification only.
+
+### Added
+- **Token-gated validation.** `Invoke-M365ReadOnlyValidation.ps1 -GrantedScope` takes the scopes actually present in
+  the access token. A step whose delegated permission is not in the token is not attempted and no request is sent for
+  it: the step is `Blocked` (`ScopeNotInToken`) and its disposition `BLOCKED`. A successful sign-in is never taken as
+  proof that discovery permissions are available. `-SignedInUserPrincipalName` lets `Files.Read` cover the signed-in
+  user's own OneDrive only. The record gains `grantedScopes`.
+- **Approved identities.** Scope property `expectedIdentities` (application registration object IDs; site ID and
+  approved library drive IDs; OneDrive drive ID and folder item IDs). Each read resource is compared: `PASS` on a
+  match, `FAIL` when the scope reached a different resource, `INCONCLUSIVE` when an approved library is not visible,
+  `NOT CHECKED` when the resource was not read. A matched library drive reports its display name.
+- **Pending identifiers.** Scope property `pending[]` (`category`, `name`, `reason`): each is reported `BLOCKED` on
+  its own, so one missing identifier neither hides nor stops the other reads. A site with no approved folder paths is
+  reported `LibraryFolder: BLOCKED`.
+- `validationComplete`: true only when no disposition is `FAIL`, `BLOCKED` or `INCONCLUSIVE`. A partial run is never
+  presented as a complete validation.
+
+### Changed
+- Exit 7 of the validation runner now also covers steps not attempted for lack of a permission (status
+  `PartiallyCompleted`). A consumer that treated a run with missing permissions as exit 0 now sees 7.
+
+## 0.4.0 — unreleased (local branch `feature/foundation`, commit `8972998`)
 
 Integration contract 1.3 (additive). Every schema is unchanged. 0.3.0 remains the package handed to Akole; 0.4.0 is
 not packaged for handoff without the owner's approval.

@@ -54,6 +54,55 @@
         }
       }
     },
-    "exportAndPlan": { "type": "boolean", "default": true }
+    "exportAndPlan": { "type": "boolean", "default": true },
+    "expectedIdentities": {
+      "description": "(0.5.0) Owner-approved identifiers the run compares with what it reads: a match is PASS, a mismatch FAIL (the scope reached a different resource). Nothing is looked up by these values; they are only compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applications": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["objectId"],
+            "properties": { "objectId": { "type": "string", "pattern": "^\\S+$" } }
+          }
+        },
+        "sites": {
+          "type": "object",
+          "propertyNames": { "pattern": "^https://[^/]+/(sites|teams)/[^/]+/?$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "siteId": { "type": "string", "pattern": "^\\S+$" },
+              "driveIds": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^\\S+$" } }
+            }
+          }
+        },
+        "oneDrive": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[^@\\s]+@[^@\\s]+$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "driveId": { "type": "string", "pattern": "^\\S+$" },
+              "folderItemIds": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } }
+            }
+          }
+        }
+      }
+    },
+    "pending": {
+      "description": "(0.5.0) Approved targets whose identifiers are not yet available. Each is reported BLOCKED on its own, so one missing identifier never hides or stops the other reads.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["category", "name", "reason"],
+        "properties": {
+          "category": { "enum": ["applications", "sites", "siteFolders", "oneDriveFolders"] },
+          "name": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
   }
 }
