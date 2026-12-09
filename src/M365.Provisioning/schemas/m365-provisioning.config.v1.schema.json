@@ -18,6 +18,25 @@
         "verifiedDomain": { "type": "string", "pattern": "^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$" }
       }
     },
+    "coverage": {
+      "description": "(0.6.0) Present only on a partial export: the categories that were not discovered and why. A configuration with coverage.complete = false plans with status Partial, and Invoke-M365ProvisioningPlan never applies it. Absent means the file makes no partial-coverage claim.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "excluded"],
+      "properties": {
+        "complete": { "const": false },
+        "excluded": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["category", "reason"],
+            "properties": {
+              "category": { "enum": ["applications", "sites", "oneDrive"] },
+              "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+            }
+          }
+        }
+      }
+    },
     "settings": {
       "type": "object",
       "additionalProperties": false,

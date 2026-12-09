@@ -18,8 +18,18 @@ function Export-M365ProvisioningConfiguration {
         [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$TenantId,
         [ValidatePattern('^[0-9a-fA-F-]{36}$')][string[]]$ApplicationAppId = @(),
         [string[]]$SiteUrl = @(),
-        [string]$OutputPath
+        [string]$OutputPath,
+        # (0.6.0) Categories deliberately not discovered, each with its reason (for example sites when the session
+        # cannot read them). The export then carries coverage.complete = false: its plan is Partial and is never
+        # applied. A category named here must not also be requested.
+        [Collections.IDictionary]$ExcludedCategory
     )
+    if ($ExcludedCategory) {
+        foreach ($category in @($ExcludedCategory.Keys)) {
+            if ($category -notin 'applications', 'sites', 'oneDrive') { throw "Unknown excluded category '$category' (InvalidArgument)." }
+            if (($category -eq 'applications' -and $ApplicationAppId) -or ($category -eq 'sites' -and $SiteUrl)) { throw "Category '$category' is both excluded and requested (InvalidArgument)." }
+        }
+    }
 
     $binding = @(Test-M365TenantBinding -ExpectedTenantId $TenantId)
     if (@($binding | Where-Object status -eq 'FAIL').Count) { throw "Tenant binding failed (PreconditionFailed): $((@($binding | Where-Object status -eq 'FAIL') | ForEach-Object { $_.message }) -join ' ')" }
@@ -121,6 +131,12 @@ function Export-M365ProvisioningConfiguration {
         schemaVersion = $script:M365TkSchemaVersion
         description   = "Exported by M365.Provisioning $script:M365TkToolVersion on $([DateTime]::UtcNow.ToString('yyyy-MM-dd')) for brownfield adoption."
         tenant        = [ordered]@{ tenantId = $TenantId.ToLowerInvariant() }
+    }
+    if ($ExcludedCategory -and $ExcludedCategory.Count) {
+        $config.coverage = [ordered]@{
+            complete = $false
+            excluded = @($ExcludedCategory.Keys | Sort-Object | ForEach-Object { [ordered]@{ category = "$_"; reason = "$($ExcludedCategory[$_])" } })
+        }
     }
     if ($applications) { $config.applications = @($applications) }
     if ($sites) { $config.sites = @($sites) }

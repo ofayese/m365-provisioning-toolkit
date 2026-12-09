@@ -46,6 +46,7 @@
               "type": "object", "additionalProperties": false, "required": ["driveId"],
               "properties": {
                 "driveId": { "type": "string", "pattern": "^\\S+$" },
+                "expectedName": { "description": "(0.6.0) The owner-confirmed library display name, compared with the name read from the drive. The drive ID stays the identity; the name is never used to find the library.", "type": "string", "minLength": 1 },
                 "folders": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
               }
             }

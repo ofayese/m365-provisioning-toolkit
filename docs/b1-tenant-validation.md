@@ -1,4 +1,4 @@
-# Stage report — B1 controlled tenant validation (preparation), 0.2.0 to 0.5.0
+# Stage report — B1 controlled tenant validation, 0.2.0 to 0.6.0 (first live run: partial)
 
 For the toolkit owner and the Akole integration owner. This is the one report for this stage, updated in place.
 Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
@@ -191,8 +191,109 @@ token: anything it cannot support is `BLOCKED` with no request sent. A run with 
 `validationComplete: false` and is a partial B1 run, not a complete validation. Exit codes (v0.5.0): 0 means every
 step ran without error; 7 (`PartiallyCompleted`) now also covers steps that were not attempted (`BLOCKED`, including
 `ScopeNotInToken`), so a run that sent no request for a blocked step still exits 7. Exit 0 alone is not completeness:
-read `validationComplete`, which is true only with exit 0 and no `FAIL`, `BLOCKED` or `INCONCLUSIVE` row. Every toolkit result in
-this report is therefore TESTED offline; nothing is VERIFIED against a tenant by the toolkit.
+read `validationComplete`, which is true only with exit 0 and no `FAIL`, `BLOCKED` or `INCONCLUSIVE` row. Before
+§5.6, every toolkit result in this report was TESTED offline only.
+
+### 5.6 First live run (2026-12-09): partial, read-only. Sanitized
+
+**Disposition.** Accepted by the owner as the first successful **partial** live B1 validation. It is not a complete
+B1 validation, and the toolkit is not live mutation-tested. Raw evidence stays on the owner's machine under
+`evidence/` (ignored by Git), and none of it is reproduced here: no tenant, application, site, drive, item or user
+identifiers, URLs, sharing links or credentials.
+
+| Evidence check | Result | State |
+|---|---|---|
+| Run provenance | Commit `4fcff26`, toolkit 0.5.0, Microsoft.Graph.Authentication 2.41.2, exit 7 `PartiallyCompleted`, `validationComplete: false` | REVIEWED |
+| Checksums | `requests.json` and `validation.json` match their SHA-256 in `evidence-manifest.json`. `sanitized-summary.json` was not in the manifest because it was written after it; fixed in the procedure (§11) | VERIFIED (by recomputation) |
+| Request audit against the outcomes | 63 GET, 0 other methods, 0 writes sent, 0 refused, not truncated. `requests.json` has 63 entries and the audit total is 63. Breakdown: organization 2, applications 6, service principals 11, app role assignments 6, delegated grants 6, drive by ID 1, OneDrive drive 5, folder items 13, folder permissions 13. Each count matches the steps that ran (3 application and 3 comparison steps; 1 library drive with 8 folders; 5 OneDrive folders) | VERIFIED |
+| Outside the toolkit | 1 preflight GET (`v1.0/me`, to read the token's scope names) and the interactive sign-in and sign-out | REVIEWED |
+| Resource boundary | Every request path names an approved application, the approved library drive, the approved OneDrive owner, or an allowlisted folder path. No site, list, `children` or other user's path was requested | VERIFIED |
+| Duplicate requests | The OneDrive drive was read 5 times (once per folder) where 1 is needed: fixed in 0.6.0. Application, service principal, role and grant reads repeat across `ApplicationState` and `PermissionComparison` (each step stands alone): about 12 redundant GETs for 3 applications. Kept, and recorded as a known cost | REVIEWED |
+
+**Dispositions (51 rows).** PASS 42, FAIL 0, BLOCKED 3, NOT CHECKED 2, UNSUPPORTED 2, INCONCLUSIVE 0.
+
+| Capability | Live result | State |
+|---|---|---|
+| Tenant binding (tenant identity, session tenant, verified domain) | 3 PASS | VERIFIED (live) |
+| Application discovery | 3 PASS (shared registration shown with both responsibilities) | VERIFIED (live) |
+| Requested versus granted permissions | 3 PASS | VERIFIED (live) |
+| Application registration object IDs | 3 PASS (match the approved values) | VERIFIED (live) |
+| Approved library read by its canonical drive ID | PASS; display name "Documents" (now recorded as `expectedName` in the local scope; the drive ID stays the identity) | VERIFIED (live) |
+| Library folders 01–08 and their permission listings | 8 + 8 PASS (caller-dependent, `complete: false`) | VERIFIED (live) |
+| OneDrive folder and 4 subfolders, with permission listings | 5 + 5 PASS (caller-dependent) | VERIFIED (live) |
+| OneDrive drive ID and folder item ID | 2 PASS | VERIFIED (live) |
+| Read-only enforcement (`NoRemoteMutation`) | PASS: 0 writes | VERIFIED (live) |
+| Site state (site, libraries, columns) | BLOCKED: the token had no `Sites.Read.All` or `Sites.ReadWrite.All`; no request sent | BLOCKED |
+| Configuration export, change plan | BLOCKED (0.5.0 required the site permission for the whole export) | BLOCKED |
+| Site ID and approved drive IDs against the site | NOT CHECKED (needed `SiteState`) | NOT CHECKED |
+| Synchronization, employee authorization | UNSUPPORTED (consumer responsibilities, contract §11) | UNSUPPORTED |
+
+**Permission listings are caller-visible only.** The 13 listings are what the administrative session could see. They
+are not employee access-control lists or effective access. Synchronization and employee authorization belong to the
+consumer.
+
+**Preflight inconsistency: root cause (0.5.0).** Three permission mappings existed: a hand-typed table in the local
+procedure, separate requirement groups in the runner, and planning's `$script:M365TkScopeCatalog`. The procedure's
+table left out `Files.ReadWrite.All`, so preflight reported the library and OneDrive operations as unsupported, while
+the runner (correctly) accepted the `Files.ReadWrite.All` the token carried and read them. The runner also accepted
+four permissions that Microsoft Learn does not document for those requests: `DelegatedPermissionGrant.Read.All` and
+`Directory.AccessAsUser.All` for application reads, and `Sites.Manage.All` and `Sites.FullControl.All` for site and
+drive reads.
+
+**Corrected mapping (0.6.0).** `Get-M365ReadCapability` is the one endpoint-level map (Microsoft Learn permission
+tables, delegated work or school). Preflight, runner gating and the record's `capability[]` all use it. A regression
+test runs the live-shaped token through both and requires the same decision for every gated step.
+
+| Operation | Endpoints: accepted delegated permissions |
+|---|---|
+| Tenant binding | organization: `User.Read`, `Organization.Read.All`, `Directory.Read.All`, `Organization.ReadWrite.All`, `Directory.ReadWrite.All` |
+| Applications, comparison | applications, servicePrincipals, appRoleAssignments: `Application.Read.All`, `Application.ReadWrite.All`, `Directory.Read.All`, `Directory.ReadWrite.All`. oauth2PermissionGrants: `Directory.Read.All`, `DelegatedPermissionGrant.ReadWrite.All`, `Directory.ReadWrite.All` |
+| Site state | site get and list lists: `Sites.Read.All`, `Sites.ReadWrite.All`. Columns: those two plus `Sites.Manage.All`, `Sites.FullControl.All`. Library drive: as drive get |
+| Library drive, OneDrive | drive get, driveItem get, driveItem permissions: `Files.Read.All`, `Files.ReadWrite.All`, `Sites.Read.All`, `Sites.ReadWrite.All`. `Files.Read` and `Files.ReadWrite` count only for the signed-in user's own OneDrive |
+
+With the live token's scope names, 0.6.0 evaluates: tenant binding, applications, comparison, library drive,
+OneDrive and application export supported; site state and site export not supported. This matches what the live run
+executed.
+
+**Administrative token.** These four are kept distinct:
+
+- *Requested:* `User.Read` only.
+- *Consented:* not read (NOT CHECKED).
+- *Acquired:* the token carried 23 scope names, including previously consented write-capable ones.
+- *Executed:* 63 GET plus 1 preflight GET, and no write.
+
+The token itself was not read-only. Classified by the documented operation segment (0.6.0), its write-capable
+permissions are: `AgentIdentityBlueprint.AddRemoveCreds.All`, `AgentIdentityBlueprint.Create`,
+`AgentIdentityBlueprint.UpdateAuthProperties.All`, `AgentIdentityBlueprintPrincipal.Create`,
+`Application.ReadWrite.All`, `Files.ReadWrite.All` and `Group.ReadWrite.All`. Its OpenID Connect scopes are `openid`,
+`profile` and `email`; the rest are read-only.
+
+The 0.5.0 substring rule produced both false positives (the `DeviceManagement*.Read.All` permissions) and misses
+(`AddRemoveCreds`, `UpdateAuthProperties`). Read-only behaviour comes from the toolkit's write gate and is evidenced
+by the request audit, not by the token. No consent was revoked or requested.
+
+*Optional future architecture, not proposed for now:* a dedicated validation app registration with only
+`User.Read`, `Application.Read.All`, `Directory.Read.All`, `Files.Read.All` and `Sites.Read.All`. Its tokens would
+carry no write-capable permission, removing the need to rely on the write gate. It needs its own registration and
+admin consent: a separate owner decision.
+
+**Remaining blocked site operation.** Site metadata, the list of libraries and the column definitions are documented
+only for `Sites.Read.All` or `Sites.ReadWrite.All` (columns also for `Sites.Manage.All` and `Sites.FullControl.All`,
+which are broader still). No permission in the live token is documented for them, so `SiteState` and the site part of
+the export stay BLOCKED.
+
+0.6.0 adds a supported alternative for *identity only*: the drive read by ID returns `sharepointIds`, from which the
+site ID and site URL are derived and compared with the approved values, labelled `(drive-derived)`. This proves which
+site the approved library belongs to. It does not establish the site's configuration, its libraries or its columns,
+and the record lists those under `coverage.siteConfigurationNotDiscovered`.
+
+| Option for site configuration | Permission | Operations it unlocks | Scope and security | New consent |
+|---|---|---|---|---|
+| Keep as a documented limitation (recommended until a site-configuration need is concrete) | none | none | none | no |
+| Add `Sites.Read.All` to the sign-in | `Sites.Read.All` (delegated) | site get, list lists, columns: `SiteState`, site export | Read of every site the signed-in user can access; no write | Yes, if not already consented: an admin consent decision. Not requested |
+| `Sites.Selected` (delegated) on the one site | `Sites.Selected` plus a per-site grant | the same, for that site only | Narrowest, but needs a grant written to the site: a tenant change | Yes, and a mutation. Not proposed |
+
+`Sites.FullControl.All` is not requested in any option.
 
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
 
@@ -376,13 +477,19 @@ configuration.
 | Mutation check of the zero-write proof (0.2.0) | An injected write in the runner makes its success test fail | TESTED |
 | Option B scope file fails closed | Placeholder scope → exit 2, 0 requests, no files | TESTED |
 | Workspace guard (`D:\src\scripts\workspace_guard.py`) | PASS before and after the changes | TESTED |
-| Behavior of the toolkit against a real tenant | Not run | NOT ESTABLISHED |
+| Behavior of the toolkit against a real tenant | Read-only discovery: first live run partial (§5.6). Mutation: not run | VERIFIED for the 42 PASS rows of §5.6; mutation NOT ESTABLISHED |
+| Pester 5.7.1 and 6.2.0, full suite (0.6.0) | 169/169 each (40 new: capability map 18, classification 12, partial coverage 5, live-shaped runner 6, minus 1 replaced) | TESTED |
+| One capability map (0.6.0) | Live-shaped token through preflight and the runner: the same decision for every gated step; `Sites.FullControl.All`, `Sites.Manage.All` and `Files.ReadWrite.All` alone do not satisfy a site read; `DelegatedPermissionGrant.Read.All` and `Directory.AccessAsUser.All` do not satisfy application reads; plan-time `ReadSites` equals the map | TESTED |
+| Partial export and plan (0.6.0) | Applications exported, sites excluded with the reason, no site fabricated; plan `Partial`; apply with the exact digest and every switch → `Blocked` (`PartialCoverage`), 0 writes; removing `coverage` → stale digest, 0 writes; `complete: true` cannot be declared | TESTED |
+| Live response shapes (0.6.0, sanitized fixtures) | Library `Documents` (`documentLibrary`) with `sharepointIds`; caller-visible link, user and inherited site-group permissions summarized without identifiers; drive-derived site ID PASS, drive in another site FAIL | TESTED |
+| Audit consistency and resource boundary (0.6.0) | `requests.json` entries = audit total = transport calls; only approved paths; no `sites`, no `children`; OneDrive drive read once | TESTED |
 
 ## 12. Remaining limitations
 
-1. The toolkit has not run against any tenant. Every Graph shape is DISCOVERED from Microsoft Learn and TESTED
-   against the fake router. The driveItem request body is additionally consistent with Akole's live manual request
-   (§7.1), which is evidence about the format, not about this code.
+1. The toolkit has run against one tenant, read-only and partially (§5.6). Site state, export and plan with sites
+   have not run live. No mutation has run anywhere live. The 0.6.0 changes are TESTED offline only. The driveItem
+   request body is consistent with Akole's live manual request (§7.1), which is evidence about the format, not
+   about this code.
 2. Application grants on sites and lists are unreadable without `Sites.FullControl.All` (reported as NOT CHECKED).
    Option B does not request it.
 3. A delegated session may not see other users' OneDrives (reported with a note, never as absence).
@@ -399,15 +506,24 @@ configuration.
 9. Known exclusions from 0.1.0 still apply (rotation, content types, navigation, SharePoint groups, membership,
    OneDrive provisioning).
 10. The package's reproducibility is claimed for the same commit and .NET runtime only.
+11. Site configuration (site metadata, lists, columns) is not discovered without `Sites.Read.All` (§5.6). The
+    drive-derived site identity does not replace it.
+12. Application reads repeat across `ApplicationState` and `PermissionComparison` (about 4 GET per application).
 
 ## 13. Decision and next authorized boundary
 
 - **Decision:** 0.3.0 (`11b6e0d`, package SHA-256 `18682bb6…e516`, contract 1.2) stays Akole's installed package.
   0.4.0 (`8972998`, contract 1.3) is the owner-accepted independent candidate, packaged locally for verification
   only (§10). 0.5.0 (contract 1.4, additive) corrects the B1 authentication assumption and adds identity checks; it
-  is what `config/b1-run.ps1` runs. None is live-validated or approved for operational mutations.
-- **Next boundary:** the owner runs `config/b1-run.ps1` (runbook F as one batch) and names the evidence folder; the
-  agent records sanitized results in §5.5. Akole's two §4 items can follow; the agent then adds them, re-validates
-  and the owner reruns only if needed. No consent, no apply and no
-  grant is part of that boundary. §6 needs a non-operational tenant and its own approval. B2 (license) and B3
-  (remote) remain open owner decisions.
+  is what ran live on 2026-12-09 (§5.6): accepted as a partial read-only validation, not complete B1 and not
+  mutation testing. 0.6.0 (contract 1.5, additive) fixes the preflight mapping, the OneDrive duplicate reads and
+  the token classification, adds drive-derived site identity, and makes export and plan explicitly partial; a
+  partial plan is refused by apply. 0.6.0 is local only: no package is transferred, and Akole stays on 0.3.0.
+  Nothing is approved for operational mutations.
+- **Next boundary:** one targeted follow-up run, when the owner chooses, with `config/b1-run.ps1` at 0.6.0 and the
+  same sign-in (no new consent; cancel any consent prompt). It is expected to change: preflight agreeing with the
+  run, 1 OneDrive drive GET instead of 5, site ID and drive IDs PASS (drive-derived) instead of NOT CHECKED, and
+  export and plan PASS as partial with sites BLOCKED. Site state stays BLOCKED unless the owner separately decides
+  on `Sites.Read.All` (§5.6 options); keeping it as a documented limitation is acceptable. §6 needs a
+  non-operational tenant and its own approval. A dedicated validation identity is an optional future decision.
+  B2 (license) and B3 (remote) remain open owner decisions.

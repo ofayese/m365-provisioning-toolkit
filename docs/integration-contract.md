@@ -1,10 +1,10 @@
-# Integration contract — M365.Provisioning 0.5.0
+# Integration contract — M365.Provisioning 0.6.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **1.3** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
+Contract version: **1.5** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
 the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
 `rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
 consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
@@ -62,7 +62,7 @@ write was sent).
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.5.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.6.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -89,7 +89,8 @@ A **check** is `{ check, status, message, value }`, where `status` is one of `PA
 ## 4. Documents
 
 **Plan** (`kind: "plan"`). Fields: `schemaVersion`, `toolVersion`, `tenantId`, `configurationDigest`, `digest`,
-`status` (`ChangesPending` | `NoChanges` | `Blocked`), `summary { actions, byTier, blocked, drift, warnings }`,
+`status` (`ChangesPending` | `NoChanges` | `Blocked` | (1.5) `Partial`), (1.5) `coverage { complete, excluded[] }`,
+`summary { actions, byTier, blocked, drift, warnings }`,
 `requiredPermissions[]`, `tenantBinding[]`, `references`, `actions[]`, `findings[]` and `createdUtc`.
 - Each action has `id` (A001…), `resourceKey`, `operation`, `tier`, `beta`, `description`, `method`, `uri`,
   `body`, `produces`, `previous` and `rollback`.
@@ -151,20 +152,42 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
   and a readable listing is `PASS` with `complete: false`.
 - `NoRemoteMutation` is `PASS` only when `writesSent` and `writesRefused` are both 0; `requests.json` lists every
   request with its method and path (no query string).
-- (1.4) `-GrantedScope <scopes in the access token>` gates each step on the delegated permissions it needs (any one
-  member of each group; write-capable members count):
+- (1.4, mapping replaced in 1.5) `-GrantedScope <scopes in the access token>` gates each step on the delegated
+  permissions it needs. (1.5) The requirement comes from one endpoint-level map, `Get-M365ReadCapability`, which is
+  also what preflight reports: every endpoint the step calls must have one of the permissions its Microsoft Learn page
+  documents. A write-capable permission counts only where the page lists it.
 
-  | Step | Needs |
+  | Step (operation) | Endpoints and accepted delegated permissions |
   |---|---|
-  | `ApplicationState`, `PermissionComparison` | `Application.Read.All` or `Directory.Read.All`, and `DelegatedPermissionGrant.Read.All` or `Directory.Read.All` |
-  | `SiteState` | `Sites.Read.All` (or `Sites.ReadWrite.All`, `Sites.Manage.All`, `Sites.FullControl.All`) |
-  | `OneDriveState` | `Files.Read.All` or `Sites.Read.All`; `Files.Read` only for `-SignedInUserPrincipalName`'s own OneDrive |
-  | `LibraryDrive` (scope `sites[].libraries[]`) | `Files.Read.All` or `Sites.Read.All` |
-  | `ConfigurationExport` | the application and site requirements of the scope |
+  | `ApplicationState`, `PermissionComparison` | applications, servicePrincipals, appRoleAssignments: `Application.Read.All`, `Application.ReadWrite.All`, `Directory.Read.All`, `Directory.ReadWrite.All`; oauth2PermissionGrants: `Directory.Read.All`, `DelegatedPermissionGrant.ReadWrite.All`, `Directory.ReadWrite.All` |
+  | `SiteState` | site get, list lists: `Sites.Read.All`, `Sites.ReadWrite.All`; columns: also `Sites.Manage.All`, `Sites.FullControl.All`; library drive: as drive get |
+  | `LibraryDrive`, `OneDriveState` | drive get, driveItem get, driveItem permissions: `Files.Read.All`, `Files.ReadWrite.All`, `Sites.Read.All`, `Sites.ReadWrite.All`; `Files.Read`, `Files.ReadWrite` only for `-SignedInUserPrincipalName`'s own OneDrive |
+  | `ConfigurationExport` | per category: applications as `ApplicationState`; sites as `SiteState` (plus organization get) |
 
-  A step the token cannot support gets step `status: "Blocked"`, `classification: "ScopeNotInToken"`, disposition
-  `BLOCKED`, and no request is sent for it. The record gains `grantedScopes { source, scopes }`. Without
-  `-GrantedScope` every step is attempted, as in 1.3.
+  1.5 no longer accepts `DelegatedPermissionGrant.Read.All` or `Directory.AccessAsUser.All` for application steps,
+  nor `Sites.Manage.All` or `Sites.FullControl.All` for site get and drive reads: none of them is documented for those
+  requests. A step the token cannot support gets step `status: "Blocked"`, `classification: "ScopeNotInToken"`,
+  disposition `BLOCKED`, and no request is sent for it. The record gains `grantedScopes { source, scopes }` and (1.5)
+  `capability[]` (`operation`, `satisfied`, `missing[] { endpoint, anyOf }`): the same evaluation preflight shows.
+  Without `-GrantedScope` every step is attempted, as in 1.3.
+- (1.5) **Partial export and plan.** When the token supports some export categories but not others, the readable
+  categories are exported and the rest are excluded, never guessed: `export.json` carries
+  `coverage { complete: false, excluded[] { category, reason } }`. Its plan has `status: "Partial"` and `coverage`
+  inside the digest; `Invoke-M365ProvisioningPlan` returns `Blocked` (reason `PartialCoverage`) for it whatever
+  switches are passed. Nothing is planned for an excluded category: unknown is not absent. Removing `coverage` from
+  the file changes the plan digest, so an approval of the partial plan is stale. Rows: `ConfigurationExport` `PASS`
+  (`complete: false`) plus one `BLOCKED` row per excluded category; `ChangePlan` likewise.
+- (1.5) Each OneDrive is resolved once per run (one `OneDriveState` step for the user, then one per approved folder).
+  A folder step that depends on a OneDrive that did not resolve is `Blocked` (`DependencyNotMet`).
+- (1.5) `LibraryDrive` results carry `site { siteId, siteUrl, source: "drive.sharepointIds" }` (from the drive's
+  `sharepointIds`). Without a `SiteState` read, the site ID and approved-drive identity rows are compared against it
+  and labelled `(drive-derived)`. This establishes which site the drive belongs to; it does not read the site, its
+  lists, columns or grants, and `SiteState` stays `BLOCKED` when its permission is missing. Scope
+  `sites[].libraries[].expectedName` (optional) adds a display-name row; the drive ID remains the identity.
+- (1.5) `coverage` in the record: `complete`, `verified[] { item, count }`, `blocked[]`, `notChecked[]`,
+  `inconclusive[]` (`item`, `target`, `reason`), `unsupported[]`, `missingPrerequisites[]`,
+  `siteConfigurationNotDiscovered[]`, `callerDependent { permissionListings, note }` and `identityComparisons[]`
+  (`target`, `disposition`, `source`).
 - (1.4) The scope may carry `expectedIdentities` (application `objectId`; site `siteId` and library `driveIds`;
   OneDrive `driveId` and `folderItemIds` by path) and `pending[]` (`category`: `applications`, `sites`,
   `siteFolders`, `oneDriveFolders`; `name`; `reason`), and per site `libraries[]` (`driveId`; `folders` relative to the
@@ -190,7 +213,11 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
 | `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | — |
 | `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants; `permissionSummary` per folder (1.2, §11) | Graph | — |
 | `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants; `folder.permissionSummary` (1.2, §11) | Graph | — |
-| `Get-M365DriveState -DriveId [-FolderPath]` (1.4) | One drive by ID (`name` = library display name) and approved folders with their grants and `permissionSummary`; no folder contents | Graph | — |
+| `Get-M365DriveState -DriveId [-FolderPath]` (1.4) | One drive by ID (`name` = library display name; (1.5) `site` from `sharepointIds`) and approved folders with their grants and `permissionSummary`; no folder contents | Graph | — |
+| `Get-M365OneDriveFolderState ... -DriveId` (1.5) | Reads only the folder in an already resolved OneDrive | Graph | — |
+| `Get-M365ReadCapability [-Operation] [-GrantedScope] [-OwnOneDrive]` (1.5) | Endpoint-level read permissions per validation operation, and whether a token satisfies them | — | — |
+| `Get-M365PermissionClassification -Permission` (1.5) | `ReadOnly`, `WriteCapable`, `Authentication` or `Unclassified`, from the permission name's operation segment | — | — |
+| `Export-M365ProvisioningConfiguration ... -ExcludedCategory @{ <category> = <reason> }` (1.5) | Partial export with `coverage.complete = false` | Graph | local file |
 | `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | — |
 | `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | — | — |
 | `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | — |

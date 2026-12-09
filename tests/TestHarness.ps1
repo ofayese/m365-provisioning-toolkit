@@ -16,7 +16,7 @@ $global:TkRole = @{
 }
 $global:TkScope = @{ 'User.Read' = 'bbbbbbbb-0000-0000-0000-000000000001'; 'Files.Read' = 'bbbbbbbb-0000-0000-0000-000000000002' }
 $global:TkAllScopes = @('Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All',
-    'Directory.Read.All', 'Group.ReadWrite.All', 'Sites.FullControl.All', 'Files.ReadWrite.All', 'User.Read.All', 'User.Read')
+    'Directory.Read.All', 'Group.ReadWrite.All', 'Sites.Read.All', 'Sites.FullControl.All', 'Files.ReadWrite.All', 'User.Read.All', 'User.Read')
 # Token-shaped decoy assembled at run time; it must never appear in any output.
 $global:TkDecoy = 'ey' + 'JhbGciOi' + '.decoy-secret.' + 'c2lnbmF0dXJl'
 

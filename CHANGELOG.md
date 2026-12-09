@@ -3,6 +3,47 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
+## 0.6.0 — unreleased (local branch `feature/foundation`)
+
+Integration contract 1.5. Follows the first live B1 run (partial). Additive schema changes: the configuration schema
+1.0 gains an optional `coverage` (only `complete: false` can be declared); the validation-scope schema 1.0 gains
+`sites[].libraries[].expectedName`. 0.3.0 remains Akole's installed package (contract 1.2); 0.4.0 and 0.5.0 are not
+replaced on any consumer.
+
+### Fixed
+- **Preflight and execution disagreed.** The B1 procedure's preflight table was typed by hand, the runner had its own
+  permission groups, and planning had a third table. The live preflight reported the library and OneDrive steps as
+  unsupported while the runner (correctly) read them with `Files.ReadWrite.All`. There is now one endpoint-level map,
+  `Get-M365ReadCapability`, used by preflight, the runner and the record (`capability[]`).
+- **Undocumented permissions were accepted.** Removed from the read map: `DelegatedPermissionGrant.Read.All` and
+  `Directory.AccessAsUser.All` for application reads; `Sites.Manage.All` and `Sites.FullControl.All` for site get, list
+  lists and drive reads. Plan-time `ReadSites` is now `Sites.Read.All` or `Sites.ReadWrite.All` only. A session that
+  holds only `Sites.FullControl.All` (or `Sites.Manage.All`) no longer passes the site-read precheck of an apply.
+- **Write classification by substring.** "ReadWrite|FullControl|Manage|Create" flagged `DeviceManagement*.Read.All` as
+  write-capable and missed `AddRemoveCreds` and `UpdateAuthProperties`. `Get-M365PermissionClassification` classifies
+  by the documented operation segment; unknown operations are `Unclassified`, never read-only.
+- **Duplicate OneDrive reads.** The OneDrive drive was read once per approved folder; it is now resolved once per run.
+- The local evidence manifest did not cover `sanitized-summary.json`; the B1 procedure now writes the summary first.
+
+### Added
+- **Partial export and plan.** `Export-M365ProvisioningConfiguration -ExcludedCategory` writes `coverage`. A
+  configuration with `coverage` plans as `Partial` (coverage inside the digest), and `Invoke-M365ProvisioningPlan`
+  returns `Blocked` (`PartialCoverage`) for it with any switches. The runner exports the categories the token can read
+  and excludes the rest with the reason. `Invoke-M365Setup.ps1 -Mode Plan` reports a `Partial` plan as `Blocked`
+  (exit 5).
+- **Drive-derived site identity.** `Get-M365DriveState` returns `site { siteId, siteUrl, source }` from the drive's
+  `sharepointIds`. Without `SiteState`, site ID and approved-drive identity rows compare against it, labelled
+  `(drive-derived)`; a drive in another site is `FAIL`. `SiteState` is unaffected and stays `BLOCKED` without its
+  permission.
+- Scope `sites[].libraries[].expectedName`: display-name row; the drive ID stays the identity.
+- Record `coverage`: verified, blocked, not checked, inconclusive, unsupported, missing prerequisites, site
+  configuration not discovered, caller-dependent observations, identity comparisons with their source.
+- `Get-M365OneDriveFolderState -DriveId` reads only the folder in an already resolved drive.
+
+### Changed
+- `OneDriveState` with folders produces one step for the user's OneDrive and one per folder (previously one per
+  folder). A folder step whose OneDrive did not resolve is `Blocked` (`DependencyNotMet`).
+
 ## 0.5.0 — unreleased (local branch `feature/foundation`)
 
 Integration contract 1.4 (additive). Configuration and envelope schemas are unchanged; the validation-scope schema

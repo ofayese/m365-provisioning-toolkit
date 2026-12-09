@@ -44,6 +44,11 @@ function Invoke-M365ProvisioningPlan {
         $status = 'Blocked'
         $reasons.Add('The plan has blocked findings; nothing is applied until they are resolved.')
     }
+    elseif ($plan.status -eq 'Partial' -or ($plan.coverage -and $plan.coverage.complete -eq $false)) {
+        # (0.6.0) Never applied, whatever switches are passed: the excluded categories were not discovered.
+        $status = 'Blocked'
+        $reasons.Add("PartialCoverage: the configuration declares incomplete discovery ($(@($plan.coverage.excluded | ForEach-Object { $_.category }) -join ', ') not discovered). A partial plan is never applied.")
+    }
     elseif ($plan.status -eq 'NoChanges') {
         $status = 'NoChanges'
     }

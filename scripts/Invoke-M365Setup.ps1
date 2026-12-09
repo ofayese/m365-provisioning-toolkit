@@ -131,8 +131,9 @@ try {
         }
         'Plan' {
             $data = New-M365ProvisioningPlan -Path $ConfigurationPath
-            $status = $data.status
-            $message = "Plan digest $($data.digest): $($data.summary.actions) action(s), $($data.summary.blocked) blocked."
+            # (0.6.0) A Partial plan (partial-coverage export) is reported as Blocked: it is never applied.
+            $status = if ($data.status -eq 'Partial') { 'Blocked' } else { $data.status }
+            $message = "Plan digest $($data.digest): $($data.summary.actions) action(s), $($data.summary.blocked) blocked.$(if ($data.status -eq 'Partial') { ' Partial coverage: ' + (@($data.coverage.excluded | ForEach-Object { $_.category }) -join ', ') + ' not discovered; never applied.' })"
         }
         'Drift' {
             $data = Test-M365ProvisioningDrift -Path $ConfigurationPath

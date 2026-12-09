@@ -80,7 +80,18 @@ function New-M365ProvisioningPlan {
         actions             = $actions.ToArray()
         findings            = $findings.ToArray()
     }
-    $status = if (@($findings | Where-Object kind -eq 'Blocked').Count) { 'Blocked' } elseif ($actions.Count) { 'ChangesPending' } else { 'NoChanges' }
+    # (0.6.0) A configuration that declares incomplete coverage (a partial export) plans as Partial. The excluded
+    # categories were not discovered: nothing about them is known, so nothing about them is planned, and the plan is
+    # never applied. Coverage is inside the digest, so it cannot be dropped from an approved plan unnoticed.
+    $coverage = $null
+    if ($config.Contains('coverage') -and $config.coverage) {
+        $coverage = [ordered]@{
+            complete = $false
+            excluded = @($config.coverage.excluded | ForEach-Object { [ordered]@{ category = "$($_.category)"; reason = "$($_.reason)" } })
+        }
+        $core.coverage = $coverage
+    }
+    $status = if (@($findings | Where-Object kind -eq 'Blocked').Count) { 'Blocked' } elseif ($coverage) { 'Partial' } elseif ($actions.Count) { 'ChangesPending' } else { 'NoChanges' }
     $byTier = [ordered]@{}
     foreach ($group in @($actions | Group-Object tier | Sort-Object Name)) { $byTier[$group.Name] = $group.Count }
 
@@ -92,6 +103,7 @@ function New-M365ProvisioningPlan {
         configurationDigest = $core.configurationDigest
         digest              = Get-M365TkDigest -InputObject $core
         status              = $status
+        coverage            = $(if ($coverage) { $coverage } else { [ordered]@{ complete = $true; excluded = @() } })
         summary             = [ordered]@{
             actions  = $actions.Count
             byTier   = $byTier

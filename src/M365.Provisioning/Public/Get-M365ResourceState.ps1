@@ -103,9 +103,13 @@ function Get-M365OneDriveFolderState {
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)][ValidatePattern('^[^@\s]+@[^@\s]+$')][string]$UserPrincipalName,
-        [string]$FolderPath
+        [string]$FolderPath,
+        # (0.6.0) The drive ID this user's OneDrive already resolved to in the same run. When given, the drive is not
+        # read again; only the folder is read.
+        [ValidatePattern('^[A-Za-z0-9!_-]+$')][string]$DriveId
     )
-    $drive = Get-M365TkGraphResource -Uri "v1.0/users/$([uri]::EscapeDataString($UserPrincipalName))/drive?`$select=id,driveType,webUrl"
+    $drive = if ($DriveId) { [pscustomobject]@{ id = $DriveId; driveType = 'business' } }
+    else { Get-M365TkGraphResource -Uri "v1.0/users/$([uri]::EscapeDataString($UserPrincipalName))/drive?`$select=id,driveType" }
     if (-not $drive) {
         return [pscustomobject][ordered]@{
             userPrincipalName = $UserPrincipalName; provisioned = $false; driveId = $null; folder = $null
@@ -121,7 +125,7 @@ function Get-M365DriveState {
     .SYNOPSIS
     (0.5.0) Read-only discovery of one drive by its ID and, optionally, approved folders in it with their grants.
     .DESCRIPTION
-    Reads GET drives/{id} (id, name, driveType). For a SharePoint document library, 'name' is the library display
+    Reads GET drives/{id} (id, name, driveType, sharepointIds). For a SharePoint document library, 'name' is the library display
     name, so an approved drive ID resolves the name without guessing it. -FolderPath entries are paths relative to the
     drive root; each is reported with exists = $false when not found (not proof of absence for other callers).
     Folder contents are never listed.
@@ -136,8 +140,15 @@ function Get-M365DriveState {
         [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9!_-]+$')][string]$DriveId,
         [string[]]$FolderPath = @()
     )
-    $drive = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId`?`$select=id,name,driveType"
+    $drive = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId`?`$select=id,name,driveType,sharepointIds"
     if (-not $drive) { return $null }
+    # (0.6.0) The site this drive belongs to, from its sharepointIds (Graph site ID: {hostname},{siteId},{webId}).
+    # Drive-derived identity only: it does not read the site, its lists or its configuration.
+    $site = $null
+    $ids = $drive.sharepointIds
+    if ($ids -and $ids.siteId -and $ids.webId -and $ids.siteUrl) {
+        $site = [pscustomobject][ordered]@{ siteId = '{0},{1},{2}' -f ([uri]"$($ids.siteUrl)").Host, $ids.siteId, $ids.webId; siteUrl = "$($ids.siteUrl)"; source = 'drive.sharepointIds' }
+    }
     $folders = foreach ($path in @($FolderPath | Where-Object { $_ })) {
         $state = Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $path
         [pscustomobject][ordered]@{
@@ -145,5 +156,5 @@ function Get-M365DriveState {
             applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); permissionSummary = $(if ($state) { $state.permissionSummary } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
         }
     }
-    [pscustomobject][ordered]@{ driveId = "$($drive.id)"; name = "$($drive.name)"; driveType = "$($drive.driveType)"; folders = @($folders) }
+    [pscustomobject][ordered]@{ driveId = "$($drive.id)"; name = "$($drive.name)"; driveType = "$($drive.driveType)"; site = $site; folders = @($folders) }
 }

@@ -216,6 +216,21 @@ if ($Scenario -eq 'LibraryDrive') {
     Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-fin/permissions$' -Response @{ value = @() }
     Add-TkRoute -Pattern '^v1\.0/drives/drive-unknown\?' -Status 404
 }
+if ($Scenario -eq 'LiveShape') {
+    # Sanitized from the first live B1 run: a document library named 'Documents' read by drive ID, its sharepointIds,
+    # and a folder whose caller-visible permissions include a sharing link, a user and an inherited site group.
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr\?' -Response @{ id = 'drive-qr'; name = 'Documents'; driveType = 'documentLibrary'; sharepointIds = @{ siteId = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'; webId = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'; siteUrl = 'https://contoso.sharepoint.com/sites/finance' } }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-other\?' -Response @{ id = 'drive-other'; name = 'Documents'; driveType = 'documentLibrary'; sharepointIds = @{ siteId = 'cccccccc-3333-4333-8333-cccccccccccc'; webId = 'dddddddd-4444-4444-8444-dddddddddddd'; siteUrl = 'https://contoso.sharepoint.com/sites/other' } }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/root:/01%20-%20Finance\?' -Response @{ id = 'item-fin'; name = '01 - Finance'; folder = @{ childCount = 3 } }
+    Add-TkRoute -Pattern '^v1\.0/drives/drive-qr/items/item-fin/permissions$' -Response @{ value = @(
+            @{ id = 'p-link'; roles = @('read'); link = @{ scope = 'organization'; type = 'view'; webUrl = 'https://contoso.sharepoint.com/:f:/secret-link' }; shareId = 'secret-share-id' }
+            @{ id = 'p-user'; roles = @('write'); grantedToV2 = @{ user = @{ id = 'user-guid-x'; email = 'person@contoso.com'; displayName = 'Person X' } } }
+            @{ id = 'p-owners'; roles = @('owner'); grantedToV2 = @{ siteGroup = @{ id = '3'; displayName = 'Finance Owners' } }; inheritedFrom = @{ id = 'parent' } }) }
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/root:/Connector\?' -Response @{ id = 'item-c'; name = 'Connector'; folder = @{ childCount = 1 } }
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/items/item-c/permissions$' -Response @{ value = @() }
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/root:/Connector/Shared\?' -Response @{ id = 'item-cs'; name = 'Shared'; folder = @{ childCount = 0 } }
+    Add-TkRoute -Pattern '^v1\.0/drives/od-1/items/item-cs/permissions$' -Response @{ value = @() }
+}
 if ($Scenario -eq 'OneDriveFolder') {
     Add-TkRoute -Pattern '^v1\.0/drives/od-1/root:/Connector/Shared\?' -Response @{ id = 'item-cs'; name = 'Shared'; folder = @{ childCount = 0 } }
     Add-TkRoute -Pattern '^v1\.0/drives/od-1/items/item-cs/permissions$' -Response @{ value = @() }
@@ -345,7 +360,7 @@ exit $code
         }
         ($r.Record.dispositions | Where-Object item -eq 'ChangePlan').disposition | Should -Be 'BLOCKED'
         @($r.Calls | Where-Object { $_.uri -match '^v1\.0/(applications|servicePrincipals|oauth2PermissionGrants|sites)' }) | Should -BeNullOrEmpty -Because 'a step the token cannot support is never attempted'
-        ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Succeeded'
+        @($r.Record.steps | Where-Object step -eq 'OneDriveState' | ForEach-Object { $_.status } | Sort-Object -Unique) | Should -Be @('Succeeded')
         ($r.Record.dispositions | Where-Object item -eq 'NoRemoteMutation').disposition | Should -Be 'PASS'
     }
 
@@ -406,6 +421,106 @@ exit $code
         @($r.Calls | Where-Object { $_.uri -match '/children' }) | Should -BeNullOrEmpty -Because 'folder contents are never listed'
     }
 
+    Context '(0.6.0) live-shaped token: one capability map, partial export, drive-derived site identity' {
+        BeforeAll {
+            # Scope names from the first live B1 token (names only, no identifiers): broad administrative scopes,
+            # Files.ReadWrite.All, no Sites.* permission.
+            $script:liveToken = @('AgentIdentityBlueprint.AddRemoveCreds.All', 'AgentIdentityBlueprint.Create', 'AgentIdentityBlueprint.UpdateAuthProperties.All',
+                'AgentIdentityBlueprintPrincipal.Create', 'Application.Read.All', 'Application.ReadWrite.All', 'Device.Read.All', 'DeviceManagementApps.Read.All',
+                'DeviceManagementConfiguration.Read.All', 'DeviceManagementManagedDevices.Read.All', 'DeviceManagementServiceConfig.Read.All', 'Directory.Read.All',
+                'email', 'Files.ReadWrite.All', 'Group.Read.All', 'Group.ReadWrite.All', 'GroupMember.Read.All', 'openid', 'Organization.Read.All', 'Policy.Read.All',
+                'profile', 'User.Read', 'User.Read.All')
+            $scope = New-Scope
+            $scope.sites[0].folders = @()
+            $scope.sites[0].libraries = @(@{ driveId = 'drive-qr'; expectedName = 'Documents'; folders = @('01 - Finance') })
+            $scope.oneDrive[0].folders = @('Connector', 'Connector/Shared')
+            $scope.expectedIdentities = @{
+                applications = @{ $script:appId = @{ objectId = 'app-object-2' } }
+                sites        = @{ 'https://contoso.sharepoint.com/sites/finance' = @{ siteId = 'contoso.sharepoint.com,aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa,bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'; driveIds = @('drive-qr') } }
+                oneDrive     = @{ 'analyst@contoso.onmicrosoft.com' = @{ driveId = 'od-1'; folderItemIds = @{ 'Connector' = 'item-c'; 'Connector/Shared' = 'item-cs' } } }
+            }
+            $script:liveScope = $scope
+            $script:live = Invoke-Runner -Scope $scope -Scenario LiveShape -GrantedScope $script:liveToken -SignedIn 'operator@contoso.com'
+        }
+
+        It 'agrees with the preflight capability report for every gated step' {
+            $preflight = @(Get-M365ReadCapability -GrantedScope $script:liveToken)
+            foreach ($row in $preflight) {
+                $recorded = @($script:live.Record.capability | Where-Object operation -eq $row.operation)[0]
+                $recorded.satisfied | Should -Be $row.satisfied -Because "the record and preflight use one map ($($row.operation))"
+            }
+            ($preflight | Where-Object operation -eq 'LibraryDrive').satisfied | Should -BeTrue -Because 'Files.ReadWrite.All is documented for drive and driveItem reads'
+            ($preflight | Where-Object operation -eq 'SiteState').satisfied | Should -BeFalse
+            foreach ($step in @($script:live.Record.steps | Where-Object { $_.step -in 'ApplicationState', 'PermissionComparison', 'SiteState', 'LibraryDrive', 'OneDriveState' })) {
+                $expected = ($preflight | Where-Object operation -eq $step.step).satisfied
+                ($step.status -ne 'Blocked') | Should -Be $expected -Because "$($step.step) is attempted exactly when preflight says the token supports it"
+            }
+        }
+
+        It 'keeps the site BLOCKED and never reads it, while the library, folders and OneDrive are read' {
+            $r = $script:live
+            $r.ExitCode | Should -Be 7
+            $r.Record.validationComplete | Should -BeFalse
+            ($r.Record.steps | Where-Object step -eq 'SiteState').classification | Should -Be 'ScopeNotInToken'
+            @($r.Calls | Where-Object uri -match '^v1\.0/sites') | Should -BeNullOrEmpty
+            ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryDrive' }).disposition | Should -Be 'PASS'
+            ($r.Record.dispositions | Where-Object { $_.item -eq 'LibraryDrive' }).reason | Should -Match "'Documents'"
+            @($r.Record.dispositions | Where-Object { $_.item -eq 'OneDriveFolder' -and $_.disposition -eq 'PASS' }).Count | Should -Be 2
+            @($r.Calls | Where-Object uri -match '^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive').Count | Should -Be 1 -Because 'each OneDrive is resolved once, not once per folder'
+            @($r.Record.coverage.siteConfigurationNotDiscovered).Count | Should -Be 1
+        }
+
+        It 'confirms site and library identity from the drive, labelled drive-derived, and checks the approved display name' {
+            $identity = @($script:live.Record.dispositions | Where-Object item -eq 'ResourceIdentity')
+            ($identity | Where-Object target -match 'site ID \(drive-derived\)').disposition | Should -Be 'PASS'
+            ($identity | Where-Object target -match 'site ID \(drive-derived\)').reason | Should -Match 'not read'
+            ($identity | Where-Object target -match 'approved library .*\(drive-derived\)').disposition | Should -Be 'PASS'
+            ($identity | Where-Object target -match 'display name').disposition | Should -Be 'PASS'
+            @($identity | Where-Object disposition -ne 'PASS') | Should -BeNullOrEmpty
+            @($script:live.Record.coverage.identityComparisons | Where-Object source -match 'drive-derived').Count | Should -Be 2
+        }
+
+        It 'exports and plans only the readable category, marked partial, with the site category BLOCKED' {
+            $r = $script:live
+            $export = Get-Content (Join-Path $r.Out 'export.json') -Raw | ConvertFrom-Json
+            $export.coverage.complete | Should -BeFalse
+            $export.coverage.excluded.category | Should -Be 'sites'
+            @($export.sites) | Should -BeNullOrEmpty -Because 'nothing is fabricated for a category that was not discovered'
+            @($export.applications).Count | Should -Be 1
+            (Test-M365ProvisioningConfiguration -Path (Join-Path $r.Out 'export.json') | Where-Object status -eq 'FAIL') | Should -BeNullOrEmpty
+            $plan = Get-Content (Join-Path $r.Out 'plan.json') -Raw | ConvertFrom-Json
+            $plan.status | Should -Be 'Partial'
+            $plan.coverage.complete | Should -BeFalse
+            ($r.Record.dispositions | Where-Object { $_.item -eq 'ConfigurationExport' -and $_.target -eq 'sites' }).disposition | Should -Be 'BLOCKED'
+            ($r.Record.dispositions | Where-Object { $_.item -eq 'ChangePlan' -and $_.target -eq 'sites' }).disposition | Should -Be 'BLOCKED'
+            ($r.Record.dispositions | Where-Object { $_.item -eq 'ChangePlan' -and $_.target -eq 'export.json' }).complete | Should -BeFalse
+        }
+
+        It 'sends only GET requests to approved resources, and the audit matches requests.json and the transport' {
+            $r = $script:live
+            @($r.Calls | Where-Object method -ne 'GET') | Should -BeNullOrEmpty
+            $r.Record.requestAudit.writesSent + $r.Record.requestAudit.writesRefused | Should -Be 0
+            $requests = @(Get-Content (Join-Path $r.Out 'requests.json') -Raw | ConvertFrom-Json)
+            $requests.Count | Should -Be $r.Record.requestAudit.total
+            $requests.Count | Should -Be @($r.Calls).Count
+            $allowed = '^v1\.0/(organization|applications|servicePrincipals|oauth2PermissionGrants)|^v1\.0/drives/(drive-qr|od-1)[/?]|^v1\.0/users/analyst%40contoso\.onmicrosoft\.com/drive'
+            @($r.Calls | Where-Object { $_.uri -notmatch $allowed }) | Should -BeNullOrEmpty -Because 'only approved resources are read'
+            @($r.Calls | Where-Object uri -match '/children') | Should -BeNullOrEmpty
+            $all = (Get-ChildItem $r.Out -File | Get-Content -Raw) -join "`n"
+            foreach ($secret in 'secret-link', 'secret-share-id', 'person@contoso.com', 'user-guid-x', 'Finance Owners', (New-TkContext).AccessToken) { $all | Should -Not -Match ([regex]::Escape($secret)) }
+        }
+
+        It 'reports FAIL when an approved drive ID resolves into a different site' {
+            $scope = $script:liveScope
+            $scope.sites[0].libraries = @(@{ driveId = 'drive-other'; expectedName = 'Documents' })
+            $scope.expectedIdentities.sites['https://contoso.sharepoint.com/sites/finance'].driveIds = @('drive-other')
+            $r = Invoke-Runner -Scope $scope -Scenario LiveShape -GrantedScope $script:liveToken
+            $identity = @($r.Record.dispositions | Where-Object item -eq 'ResourceIdentity')
+            ($identity | Where-Object target -match 'site ID \(drive-derived\)').disposition | Should -Be 'FAIL'
+            ($identity | Where-Object target -match 'approved library .*\(drive-derived\)').disposition | Should -Be 'FAIL'
+        }
+    }
+
     It 'reports each pending identifier and each site without folder paths as BLOCKED, and still reads the rest (0.5.0)' {
         $scope = New-Scope
         $scope.sites[0].folders = @()
@@ -442,5 +557,133 @@ Describe 'Build-M365ProvisioningPackage.ps1' {
         @($manifest.files.path) | Should -Contain 'docs/integration-contract.md'
         @(Get-ChildItem $extract -Recurse -File).Count | Should -Be (@($manifest.files).Count + 1)
         (Get-Content "$($a.package).sha256" -Raw) | Should -Match "^$($a.sha256)  "
+    }
+}
+
+Describe '(0.6.0) Read capability map: documented permissions only' {
+    It '<operation> with <token> is <expected>' -ForEach @(
+        @{ operation = 'SiteState'; token = @('Sites.FullControl.All'); expected = $false; own = $false }
+        @{ operation = 'SiteState'; token = @('Sites.Manage.All'); expected = $false; own = $false }
+        @{ operation = 'SiteState'; token = @('Files.ReadWrite.All'); expected = $false; own = $false }
+        @{ operation = 'SiteState'; token = @('Sites.Read.All'); expected = $true; own = $false }
+        @{ operation = 'LibraryDrive'; token = @('Files.ReadWrite.All'); expected = $true; own = $false }
+        @{ operation = 'LibraryDrive'; token = @('Sites.FullControl.All'); expected = $false; own = $false }
+        @{ operation = 'LibraryDrive'; token = @('Files.Read'); expected = $false; own = $false }
+        @{ operation = 'OneDriveState'; token = @('Files.Read'); expected = $false; own = $false }
+        @{ operation = 'OneDriveState'; token = @('Files.Read'); expected = $true; own = $true }
+        @{ operation = 'ApplicationState'; token = @('Application.Read.All', 'DelegatedPermissionGrant.Read.All'); expected = $false; own = $false }
+        @{ operation = 'ApplicationState'; token = @('Directory.AccessAsUser.All'); expected = $false; own = $false }
+        @{ operation = 'ApplicationState'; token = @('Application.Read.All', 'Directory.Read.All'); expected = $true; own = $false }
+        @{ operation = 'ApplicationState'; token = @('Directory.Read.All'); expected = $true; own = $false }
+        @{ operation = 'TenantBinding'; token = @('User.Read'); expected = $true; own = $false }
+        @{ operation = 'ExportSites'; token = @('Files.ReadWrite.All', 'User.Read'); expected = $false; own = $false }
+    ) {
+        (Get-M365ReadCapability -Operation $operation -GrantedScope $token -OwnOneDrive:$own).satisfied | Should -Be $expected
+    }
+
+    It 'names each missing endpoint with its documented permissions, and evaluates nothing without a token' {
+        $row = Get-M365ReadCapability -Operation SiteState -GrantedScope @('Files.ReadWrite.All')
+        @($row.missing.endpoint) | Should -Be @('site.get', 'list.list', 'column.list')
+        @($row.missing | Where-Object endpoint -eq 'site.get').anyOf | Should -Be @('Sites.Read.All', 'Sites.ReadWrite.All')
+        $unevaluated = Get-M365ReadCapability -Operation SiteState
+        $unevaluated.satisfied | Should -BeNullOrEmpty
+        @($unevaluated.endpoints | Where-Object { $_.source -notmatch '^https://learn\.microsoft\.com/graph/api/' }) | Should -BeNullOrEmpty
+    }
+
+    It 'aligns plan-time read requirements with the map: a site read needs Sites.Read.All or Sites.ReadWrite.All' {
+        $requirement = InModuleScope M365.Provisioning { $script:M365TkScopeCatalog.ReadSites }
+        @($requirement) | Should -Be @((Get-M365ReadCapability -Operation SiteState).endpoints[0].anyOf)
+    }
+}
+
+Describe '(0.6.0) Permission write classification' {
+    It '<permission> is <classification>' -ForEach @(
+        @{ permission = 'User.Read'; classification = 'ReadOnly' }
+        @{ permission = 'User.ReadBasic.All'; classification = 'ReadOnly' }
+        @{ permission = 'DeviceManagementApps.Read.All'; classification = 'ReadOnly' }
+        @{ permission = 'Files.ReadWrite.All'; classification = 'WriteCapable' }
+        @{ permission = 'Directory.AccessAsUser.All'; classification = 'WriteCapable' }
+        @{ permission = 'AgentIdentityBlueprint.AddRemoveCreds.All'; classification = 'WriteCapable' }
+        @{ permission = 'AgentIdentityBlueprint.UpdateAuthProperties.All'; classification = 'WriteCapable' }
+        @{ permission = 'AgentIdentityBlueprint.Create'; classification = 'WriteCapable' }
+        @{ permission = 'Sites.FullControl.All'; classification = 'WriteCapable' }
+        @{ permission = 'Sites.Selected'; classification = 'Unclassified' }
+        @{ permission = 'openid'; classification = 'Authentication' }
+    ) {
+        (Get-M365PermissionClassification -Permission $permission).classification | Should -Be $classification
+    }
+
+    It 'does not match on substrings: a Read permission whose resource name contains Manage is read-only' {
+        @(Get-M365PermissionClassification -Permission 'DeviceManagementConfiguration.Read.All', 'Group.Read.All' | Where-Object classification -ne 'ReadOnly') | Should -BeNullOrEmpty
+    }
+}
+
+Describe '(0.6.0) Partial coverage: export, plan and apply' {
+    BeforeEach {
+        Reset-TkGraph
+        Add-TkBaselineRouteSet
+        Add-TkGraphByObjectIdRoute
+        Mock -ModuleName M365.Provisioning Invoke-MgGraphRequest { Invoke-TkFakeGraph -Method $Method -Uri $Uri -Body $Body }
+        Mock -ModuleName M365.Provisioning Get-MgContext { New-TkContext }
+        Mock -ModuleName M365.Provisioning Start-Sleep { }
+        function script:New-PartialConfig {
+            param([switch]$Complete)
+            $config = Get-Content -LiteralPath (Get-TkExamplePath 'greenfield.example.json') -Raw | ConvertFrom-Json -AsHashtable
+            if (-not $Complete) { $config.coverage = @{ complete = $false; excluded = @(@{ category = 'sites'; reason = 'Not discovered: no Sites.Read.All in the token.' }) } }
+            $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N')).json"
+            Set-Content -LiteralPath $path -Value ($config | ConvertTo-Json -Depth 30) -Encoding utf8
+            $path
+        }
+    }
+    AfterEach { Get-TkWriteCall | Should -BeNullOrEmpty -Because 'a partial plan never becomes a write' }
+
+    It 'plans a partial configuration as Partial with its coverage inside the digest' {
+        Add-TkGreenfieldDiscoveryRouteSet
+        $partial = New-M365ProvisioningPlan -Path (New-PartialConfig)
+        $partial.status | Should -Be 'Partial'
+        $partial.coverage.complete | Should -BeFalse
+        $partial.coverage.excluded[0].category | Should -Be 'sites'
+        $full = New-M365ProvisioningPlan -Path (New-PartialConfig -Complete)
+        $full.coverage.complete | Should -BeTrue
+        $full.digest | Should -Not -Be $partial.digest
+    }
+
+    It 'refuses to apply a partial plan even with its exact digest and every authorization switch' {
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
+        $path = New-PartialConfig
+        $plan = New-M365ProvisioningPlan -Path $path
+        $result = Invoke-M365ProvisioningPlan -Path $path -ExpectedPlanDigest $plan.digest -Apply -AllowAdminConsent -AllowPermissionGrant -AllowBeta -Confirm:$false
+        $result.status | Should -Be 'Blocked'
+        $result.reasons -join ' ' | Should -Match 'PartialCoverage'
+        @($result.entries) | Should -BeNullOrEmpty
+    }
+
+    It 'treats removing the coverage declaration as a different plan: the approved partial digest is stale' {
+        Add-TkGreenfieldDiscoveryRouteSet
+        Add-TkCreateRouteSet
+        $partialPath = New-PartialConfig
+        $approved = (New-M365ProvisioningPlan -Path $partialPath).digest
+        $config = Get-Content -LiteralPath $partialPath -Raw | ConvertFrom-Json -AsHashtable
+        $config.Remove('coverage')
+        Set-Content -LiteralPath $partialPath -Value ($config | ConvertTo-Json -Depth 30) -Encoding utf8
+        $result = Invoke-M365ProvisioningPlan -Path $partialPath -ExpectedPlanDigest $approved -Apply -AllowAdminConsent -AllowPermissionGrant -Confirm:$false
+        $result.status | Should -Be 'AuthorizationRequired'
+        $result.reasons -join ' ' | Should -Match 'StalePlan'
+    }
+
+    It 'rejects a configuration that claims coverage.complete = true (only incompleteness can be declared)' {
+        $config = Get-Content -LiteralPath (Get-TkExamplePath 'greenfield.example.json') -Raw | ConvertFrom-Json -AsHashtable
+        $config.coverage = @{ complete = $true; excluded = @(@{ category = 'sites'; reason = 'x' }) }
+        @(Test-M365ProvisioningConfiguration -Json ($config | ConvertTo-Json -Depth 30) | Where-Object status -eq 'FAIL').Count | Should -BeGreaterThan 0
+    }
+
+    It 'exports only requested categories and records the excluded ones; excluding a requested category is refused' {
+        Add-TkBrownfieldRouteSet -Converged
+        $config = Export-M365ProvisioningConfiguration -TenantId (New-TkContext).TenantId -ApplicationAppId $script:appId -ExcludedCategory @{ sites = 'Not discovered.' }
+        $config.coverage.complete | Should -BeFalse
+        $config.coverage.excluded[0].category | Should -Be 'sites'
+        $config.Contains('sites') | Should -BeFalse
+        { Export-M365ProvisioningConfiguration -TenantId (New-TkContext).TenantId -SiteUrl 'https://contoso.sharepoint.com/sites/finance' -ExcludedCategory @{ sites = 'x' } } | Should -Throw '*both excluded and requested*'
     }
 }

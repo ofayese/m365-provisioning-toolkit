@@ -132,11 +132,20 @@ these delegated scopes are already granted, by admin consent or by your own user
 | `User.Read` | Sign-in; tenant binding | Do not run |
 | `Application.Read.All` | Applications, service principals, requested versus granted | Not requested; those steps are BLOCKED (exit 7) |
 | `Directory.Read.All` | Delegated grants, permission names | Not requested; the permission comparison is incomplete |
-| `Sites.Read.All` | Sites, libraries, library folders | Not requested; site steps are BLOCKED |
-| `Files.Read.All` | Library and OneDrive folders and their permissions | Not requested; folder and OneDrive steps are BLOCKED |
+| `Sites.Read.All` | Site metadata, lists, columns (`SiteState`) and the sites category of the export | Not requested; `SiteState` and the site export are BLOCKED. An approved drive still confirms which site it belongs to (drive-derived), not the site configuration |
+| `Files.Read.All` | Library drives by ID, library and OneDrive folders and their permissions | Not requested; those steps are BLOCKED unless another documented permission (for example an already consented `Files.ReadWrite.All`) is in the token |
+
+(0.6.0) `Get-M365ReadCapability -GrantedScope <token scopes>` shows, per operation and endpoint, what the token
+supports. It is the same map the runner gates on, so preflight and execution agree. Only permissions documented for
+each request count: `Sites.FullControl.All` or `Sites.Manage.All` does not stand in for `Sites.Read.All` on a site
+read, and `Directory.AccessAsUser.All` does not stand in for an application read.
 
 Do not add `Sites.FullControl.All`. Without it, application grants on sites and libraries are reported as
 `NOT CHECKED`, never as "none". Folder permissions are read with `Files.Read.All`.
+
+A token may carry write-capable permissions consented earlier (for example `Files.ReadWrite.All`). That does not
+make the token read-only: `Get-M365PermissionClassification` lists them. What was executed is shown by the request
+audit (GET only), not by the token. Do not revoke existing consent for this procedure without an owner decision.
 
 If the application is not listed at all, the first sign-in would register it in the tenant. That is a tenant
 change: stop and decide first.
@@ -204,6 +213,10 @@ $LASTEXITCODE
 
 The run binds to the tenant first, then reads only the scope. It writes `validation.json`, `requests.json` and,
 with `exportAndPlan`, `export.json` and `plan.json`. The plan shows what an apply *would* do; nothing applies it.
+(0.6.0) When the token supports only some export categories, `export.json` holds only those and declares
+`coverage.complete: false`; its plan is `Partial`, and `Invoke-M365ProvisioningPlan` refuses it. Do not edit
+`coverage` out of the file to make it applicable: that is a different, unapproved configuration. `$v.coverage`
+summarizes what was verified, blocked, unsupported and caller-dependent.
 
 ### F5. Check before disconnecting
 
