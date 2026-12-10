@@ -331,6 +331,43 @@ reported separately and is never presented as site metadata, library inventory o
 
 `Sites.FullControl.All` is not requested in any option.
 
+### 5.7 Follow-up run (2026-12-10): 0.6.0, read-only, partial as designed. Sanitized
+
+Run by the owner with `config/b1-run.ps1`, same sign-in, no new consent. Analyzed from the files in the ignored
+evidence directory; no identifier, URL or folder name is reproduced here.
+
+| Run | Source, tool, Graph module | Exit | Requests | Rows | Manifest |
+|---|---|---|---|---|---|
+| `b1-20261210-152654` | `61eab88`, 0.6.0, Graph auth 2.41.2 | 7 `PartiallyCompleted`, `validationComplete: false` | 89 GET, 0 writes sent or refused, not truncated; 1 preflight GET outside the toolkit | 53: PASS 48, FAIL 0, BLOCKED 3, NOT CHECKED 0, UNSUPPORTED 2, INCONCLUSIVE 0 | all 5 files, including `sanitized-summary.json`, match their SHA-256 |
+
+| # | Result | State |
+|---|---|---|
+| A1 | `preflightMatchesRun: true` | VERIFIED |
+| A2 | 1 OneDrive drive GET (was 5) | VERIFIED |
+| A3 | 3 ApplicationState and 3 PermissionComparison PASS; 8 identity comparisons PASS | VERIFIED |
+| A4 | LibraryDrive PASS and 8 LibraryFolder PASS | VERIFIED |
+| A5 | 5 OneDriveFolder PASS | VERIFIED |
+| A6 | 2 identity rows PASS, labelled drive-derived (were NOT CHECKED) | VERIFIED |
+| A7 | SiteState BLOCKED; 0 `sites/` requests; `coverage.siteConfigurationNotDiscovered` has 1 entry | VERIFIED |
+| A8 | ConfigurationExport PASS (`complete: false`) plus BLOCKED (`sites`); ChangePlan PASS (`complete: false`) plus BLOCKED (`sites`); export has 3 applications and no sites | VERIFIED |
+| A9 | `plan.json` status `Partial`, coverage excludes `sites`; no apply ran (0 writes) | VERIFIED (refusal itself TESTED offline) |
+| A10 | `validationComplete: false`, exit 7 | VERIFIED |
+| A11 | Manifest lists `sanitized-summary.json`; hash matches on recomputation | VERIFIED |
+| A12 | 0 writes; request paths fall in the approved categories (organization, the 3 applications and their service principals, role assignments and grants, the approved library drive, the owner's OneDrive, allowlisted folder paths) | VERIFIED (counts); REVIEWED (path categories) |
+| A13 | "Signed out." is console output, not in the evidence files | NOT VERIFIABLE FROM EVIDENCE: owner confirmation |
+
+**Request delta, 63 to 89 (+26), fully explained.** Organization +2, applications +6, service principals +10, app role
+assignments +6, delegated grants +6 (the export and plan reads for the 3 applications), OneDrive drive −4 (A2).
+Library drive, folder items and folder permissions are unchanged (1, 13, 13).
+
+**The partial plan's 3 actions.** Each is `UpdateApplication` (`IdentityModify`) adding the toolkit's management tag
+to an adopted application; requested access, consent and audience show no change (6 `NoChange` findings, 0 drift).
+This is the documented adoption behavior (§5.3), not a defect, and the `Partial` status means it can never be applied.
+The three applications belong to Akole's LiZ integration; tagging them would need its own decision.
+
+**Disposition: `B1_FOLLOWUP_ACCEPTED_PARTIAL`.** 0.6.0 is live-validated for read-only discovery within the approved
+scope, with site configuration a documented limitation (no `Sites.Read.All`). Not complete B1, not mutation testing.
+
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
 
 This is the one consolidated proposal. Executing any part of it needs a separate owner approval that names the
@@ -691,3 +728,7 @@ configuration.
   7.6.11, Microsoft.Graph.Authentication 2.41.2 (the tested version), evidence directory ignored by Git. The owner runs,
   signs in personally and cancels any consent prompt:
   `pwsh -NoProfile -File D:\src\Projects\m365-provisioning-toolkit\config\b1-run.ps1`
+- **Update (2026-12-10): State B1_FOLLOWUP_ACCEPTED_PARTIAL.** The owner ran it (`b1-20261210-152654`, §5.7). A1–A12
+  are met; A13 (sign-out) needs the owner's confirmation. The 0.7.0 safety work (module StrictMode, exit 8 for
+  unconfirmed writes, contract 2.0) was done after this run, on branch `feature/0.7.0-safety`; it is not merged here
+  and is not live-validated. Next boundary: unchanged. No consent, no `Sites.Read.All`, no tenant mutation.
