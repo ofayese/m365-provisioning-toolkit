@@ -1,0 +1,17 @@
+M365.Provisioning (Microsoft 365 Provisioning & Administration Toolkit)
+Copyright 2026 ITECH Development Charities
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Portions are adapted from the repository itechdc/m365-collaboration-automation
+(commit 1b1bca4), authored under the direction of the owner of this toolkit and
+redistributed here under the owner's authorization of 2026-12-10. See
+PROVENANCE.md for the files concerned and how each was transformed.
+
+This product does not include third-party software. It depends at run time on
+software installed separately by the user (PowerShell and the Microsoft Graph
+PowerShell SDK), each under its own terms; see THIRD_PARTY_NOTICES.md.
+
+Microsoft, Microsoft 365, Microsoft Entra, SharePoint, OneDrive and Microsoft
+Graph are trademarks of the Microsoft group of companies. They are used here
+only to describe what the toolkit works with; no endorsement is implied.

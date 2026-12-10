@@ -50,6 +50,9 @@ $include = @(
     @{ Path = 'examples'; Recurse = $true }
     @{ Path = 'PROVENANCE.md' }
     @{ Path = 'CHANGELOG.md' }
+    @{ Path = 'LICENSE' }
+    @{ Path = 'NOTICE' }
+    @{ Path = 'THIRD_PARTY_NOTICES.md' }
 )
 $files = foreach ($entry in $include) {
     $full = Join-Path $root $entry.Path
@@ -67,6 +70,7 @@ $packageManifest = [ordered]@{
     package         = 'M365.Provisioning'
     version         = $version
     contractVersion = '2.0'
+    license         = 'Apache-2.0'
     sourceCommit    = $commit
     sourceClean     = $clean
     runtime         = ".NET $([Environment]::Version)"

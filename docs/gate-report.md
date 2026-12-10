@@ -108,7 +108,8 @@ tests.
   session. Smallest resolving action: run `Discover` and `Plan` read-only against it.
 - **B2. License.** Neither repository has a license. An owner decision is needed before any publication.
   *Update 2026-12-10:* redistribution of the ITECH-derived material is authorized by the owner (PROVENANCE); the
-  license choice itself remains open.
+  license choice itself remains open. *Resolved 2026-12-10:* the owner applied Apache-2.0 (`LICENSE`, `NOTICE`,
+  PROVENANCE). Residual: confirm the copyright holder named in `NOTICE`.
 - **B3. Remote.** Nothing is pushed. Pushing to a remote, and choosing which remote, needs explicit approval.
   *Superseded 2026-12-09 (historical statement kept):* the branch was later pushed to the **public** repository
   `ofayese/m365-provisioning-toolkit`. The actual state and the conditional push authorization are in

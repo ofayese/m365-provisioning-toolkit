@@ -354,7 +354,27 @@ evidence directory; no identifier, URL or folder name is reproduced here.
 | A10 | `validationComplete: false`, exit 7 | VERIFIED |
 | A11 | Manifest lists `sanitized-summary.json`; hash matches on recomputation | VERIFIED |
 | A12 | 0 writes; request paths fall in the approved categories (organization, the 3 applications and their service principals, role assignments and grants, the approved library drive, the owner's OneDrive, allowlisted folder paths) | VERIFIED (counts); REVIEWED (path categories) |
-| A13 | "Signed out." is console output, not in the evidence files | NOT VERIFIABLE FROM EVIDENCE: owner confirmation |
+| A13 | "Signed out." is console output, not in the evidence files. The owner reported "Administrative sign-out completed" (directive "v0.6.0 follow-up live B1 validation completed", 2026-12-10) | REVIEWED (owner statement; not in evidence) |
+
+**Export and plan checked offline (2026-12-10, from the evidence files only).** `export.json` is valid against the
+configuration schema 1.0. Its `configurationDigest`, recomputed by importing `export.json`, equals the plan's. The plan
+digest, recomputed from `plan.json`, matches, and it no longer matches when `coverage.excluded` is emptied: coverage is
+inside the digest. The export holds 3 applications and no `sites` key at all (not an empty list), and `coverage`
+names `sites` as not discovered, with the missing permission: unknown is not written as absent. Apply refuses a
+`Partial` plan (TESTED offline); it was not run against the tenant.
+
+**Package versus live source.** The 0.6.0 package was built from `a73e9fb`; the run used `61eab88`. Between them only
+`docs/b1-tenant-validation.md` changed (`git diff a73e9fb 61eab88`: 1 file; no change under `src`, `scripts`,
+`config`, `examples` or `tests`). The run's runtime code is therefore byte-identical to the package's
+(**functionally equivalent**), but the run did not load the extracted zip: the package archive itself was not what
+ran live.
+
+**Duplicate reads (measured, not changed).** 54 of the 89 GETs repeat an identical path; 35 paths are distinct; no
+request was a retry (`attempt` 1 everywhere). Repeats: service principals 20, applications 11, delegated grants 11,
+app role assignments 9, organization 3. Each of the four application steps (state, comparison, export, plan) reads
+its own copy, and resource service principals are resolved once per application. This is a cost, not a correctness
+defect. Sharing reads across steps would change what each step independently proves, and could only be validated by
+another live run, which is not scheduled; it is recorded as an opportunity (`OUT_OF_SCOPE_OPPORTUNITY`), not done.
 
 **Request delta, 63 to 89 (+26), fully explained.** Organization +2, applications +6, service principals +10, app role
 assignments +6, delegated grants +6 (the export and plan reads for the 3 applications), OneDrive drive −4 (A2).
@@ -365,7 +385,8 @@ to an adopted application; requested access, consent and audience show no change
 This is the documented adoption behavior (§5.3), not a defect, and the `Partial` status means it can never be applied.
 The three applications belong to Akole's LiZ integration; tagging them would need its own decision.
 
-**Disposition: `B1_FOLLOWUP_ACCEPTED_PARTIAL`.** 0.6.0 is live-validated for read-only discovery within the approved
+**Disposition: `B1_FOLLOWUP_PARTIAL_READ_ONLY_VERIFIED`** (owner directive, 2026-12-10; supersedes the interim label
+`B1_FOLLOWUP_ACCEPTED_PARTIAL`). 0.6.0 is live-validated for read-only discovery within the approved
 scope, with site configuration a documented limitation (no `Sites.Read.All`). Not complete B1, not mutation testing.
 
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
@@ -517,6 +538,8 @@ See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licen
 - *Update 2026-12-10:* the owner, who created the ITECH repository, explicitly authorized redistribution of the
   ITECH-derived material (PROVENANCE, "Owner authorization to redistribute"). The distribution right is resolved;
   the project license (B2) is still open and no license file is added.
+- *Update 2026-12-10 (later):* the owner applied **Apache-2.0** (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`).
+  B2 is resolved; the copyright holder named in `NOTICE` awaits the owner's confirmation (PROVENANCE).
 
 ## 9. Repository: actual state, push authorization, and governance proposal (B3)
 
@@ -680,12 +703,12 @@ configuration.
 11. Site configuration (site metadata, lists, columns) is not discovered without `Sites.Read.All` (§5.6). The
     drive-derived site identity does not replace it.
 12. Application reads repeat across `ApplicationState` and `PermissionComparison` (about 4 GET per application).
-13. Module functions do not run under StrictMode themselves (109 of 169 tests fail when it is forced on in the
+13. *(Resolved in 0.7.0: the module runs under StrictMode Latest.)* Module functions do not run under StrictMode themselves (109 of 169 tests fail when it is forced on in the
     module scope, mostly optional-property reads). A caller's StrictMode does not reach them (TESTED), so consumers
     are not exposed. Making the module strict is a separate change with its own risk, not done during this audit.
-14. `Succeeded` with `verificationSummary.inconclusive > 0` still exits 0, which is additive and keeps contract 1.5.
+14. *(Resolved in 0.7.0: exit 8, contract 2.0.)* `Succeeded` with `verificationSummary.inconclusive > 0` still exits 0, which is additive and keeps contract 1.5.
     Changing the exit code for unconfirmed grants would be a breaking contract change and needs an owner decision.
-15. The repository is public and has no license (B2). The distribution right for the ITECH-derived items was
+15. *(Resolved 2026-12-10: Apache-2.0.)* The repository is public and had no license (B2). The distribution right for the ITECH-derived items was
     resolved by the owner on 2026-12-10 (PROVENANCE).
 
 ## 13. Decision and next authorized boundary
@@ -728,7 +751,9 @@ configuration.
   7.6.11, Microsoft.Graph.Authentication 2.41.2 (the tested version), evidence directory ignored by Git. The owner runs,
   signs in personally and cancels any consent prompt:
   `pwsh -NoProfile -File D:\src\Projects\m365-provisioning-toolkit\config\b1-run.ps1`
-- **Update (2026-12-10): State B1_FOLLOWUP_ACCEPTED_PARTIAL.** The owner ran it (`b1-20261210-152654`, §5.7). A1–A12
-  are met; A13 (sign-out) needs the owner's confirmation. The 0.7.0 safety work (module StrictMode, exit 8 for
-  unconfirmed writes, contract 2.0) was done after this run, on branch `feature/0.7.0-safety`; it is not merged here
-  and is not live-validated. Next boundary: unchanged. No consent, no `Sites.Read.All`, no tenant mutation.
+- **Update (2026-12-10): State B1_FOLLOWUP_PARTIAL_READ_ONLY_VERIFIED.** The owner ran it (`b1-20261210-152654`,
+  §5.7). A1–A12 are verified from the evidence; A13 rests on the owner's statement. Not complete B1, and the toolkit
+  is not live mutation-tested. No identical re-run is scheduled to reach COMPLETE; site configuration stays a
+  documented limitation (no `Sites.Read.All`). The 0.7.0 safety work (module StrictMode, exit 8 for unconfirmed
+  writes, contract 2.0) was done after this run and merged into this branch afterwards; it is TESTED offline, not
+  live-validated. Live mutation testing stays deferred to a separately approved non-operational tenant.

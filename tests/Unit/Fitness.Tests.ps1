@@ -116,6 +116,20 @@ Describe 'Fitness: defect classes found while building this toolkit' {
         $text | Should -Match '\ASet-StrictMode -Version Latest\r?\n'
     }
 
+    It 'carries the unmodified Apache-2.0 text, its notices and matching manifest metadata (0.7.0)' {
+        $root = $script:root
+        $text = [IO.File]::ReadAllText((Join-Path $root 'LICENSE')).Replace("`r`n", "`n")
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($text))).ToLowerInvariant()
+        $hash | Should -Be 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30' -Because 'LICENSE must be the official text from apache.org'
+        foreach ($name in 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'CONTRIBUTING.md', 'SECURITY.md') { Join-Path $root $name | Should -Exist }
+        $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $script:moduleRoot 'M365.Provisioning.psd1')
+        $manifest.PrivateData.PSData.LicenseUri | Should -Match '/LICENSE$'
+        $manifest.Copyright | Should -Match 'Apache License, Version 2\.0'
+        $manifest.Copyright | Should -Not -Match 'All rights reserved'
+        $build = Get-Content -LiteralPath (Join-Path $root 'scripts/Build-M365ProvisioningPackage.ps1') -Raw
+        foreach ($name in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') { $build | Should -Match "Path = '$([regex]::Escape($name))'" }
+    }
+
     It 'never wraps paged results in a single-element array (comma operator on -All output)' {
         $graph = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'Private/Graph.ps1') -Raw
         $graph | Should -Not -Match '(?m)^\s*,\s*\$items'

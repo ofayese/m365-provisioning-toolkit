@@ -1,7 +1,10 @@
 # m365-provisioning-toolkit
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 `M365.Provisioning` is a PowerShell 7.4+ module and script that prepare a Microsoft 365 tenant for applications and
 connectors from a versioned, desired-state JSON configuration. It covers:
+
 - Entra application registrations and their consent;
 - Microsoft 365 group sites, communication sites and team sites;
 - document libraries, columns and folders;
@@ -38,16 +41,14 @@ See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDriv
 validation procedures. Consumers without a package feed use the local package
 (`scripts/Build-M365ProvisioningPackage.ps1`, see [docs/integration-contract.md](docs/integration-contract.md) §10).
 
-## Capability status (0.7.0, branch `feature/0.7.0-safety`)
+## Capability status (0.7.0)
 
 Every row is TESTED offline against a fake Graph router. Against a real tenant, only read-only discovery has run:
 two partial 0.5.0 runs on 2026-12-09, with 42 PASS rows each, site configuration BLOCKED and no write. 0.6.0 has
 not run live, and no mutation has run live anywhere (see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
 
-**Repository visibility.** The GitHub repository `ofayese/m365-provisioning-toolkit` is **public**. The owner
-authorized redistribution of the ITECH-derived material on 2026-12-10. No project license is selected (B2): the
-absence of a license still grants nobody else a right to reuse or redistribute this code. See
-[PROVENANCE.md](PROVENANCE.md).
+**Repository visibility.** The GitHub repository `ofayese/m365-provisioning-toolkit` is **public**. Licensing is
+described under [License](#license) at the end of this file.
 
 | Capability | Status |
 |---|---|
@@ -90,3 +91,13 @@ Graph commands from running. Fitness tests enforce the structural rules: one tra
 no tenant-specific GUIDs, no credential material, and the defect classes recorded in `docs/gate-report.md`.
 
 Provenance of the code adapted from `m365-collaboration-automation` is recorded in [PROVENANCE.md](PROVENANCE.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`), from 2026-12-10 and version 0.7.0
+onward. See [NOTICE](NOTICE). Portions adapted from `itechdc/m365-collaboration-automation` are included under their
+author's authorization ([PROVENANCE.md](PROVENANCE.md)). Dependencies such as PowerShell and the Microsoft Graph
+PowerShell SDK are not included and keep their own terms ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Portable packages built before this change (0.2.0 to 0.6.0) contain no license file.
+
+Contributions: [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off). Vulnerabilities: [SECURITY.md](SECURITY.md).

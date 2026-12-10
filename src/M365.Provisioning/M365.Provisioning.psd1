@@ -4,7 +4,7 @@
     GUID              = '8d0f4b7e-3a52-4c51-9d0e-6f1f6c2b9a41'
     Author            = 'ITECH Development Charities'
     CompanyName       = 'ITECH Development Charities'
-    Copyright         = '(c) ITECH Development Charities. All rights reserved.'
+    Copyright         = '(c) 2026 ITECH Development Charities. Licensed under the Apache License, Version 2.0.'
     Description       = 'General-purpose Microsoft 365 provisioning and administration: discovery, desired-state planning, digest-bound apply, export, drift detection and rollback for Entra applications, consent, SharePoint and OneDrive.'
     PowerShellVersion = '7.4'
     # Microsoft.Graph.Authentication supplies Invoke-MgGraphRequest and Get-MgContext. It is not declared in
@@ -36,7 +36,9 @@
     AliasesToExport   = @()
     PrivateData       = @{
         PSData = @{
-            Tags = @('Microsoft365', 'Graph', 'Entra', 'SharePoint', 'OneDrive', 'Provisioning', 'DesiredState')
+            Tags       = @('Microsoft365', 'Graph', 'Entra', 'SharePoint', 'OneDrive', 'Provisioning', 'DesiredState')
+            LicenseUri = 'https://github.com/ofayese/m365-provisioning-toolkit/blob/feature/foundation/LICENSE'
+            ProjectUri = 'https://github.com/ofayese/m365-provisioning-toolkit'
         }
     }
 }

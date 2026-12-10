@@ -45,7 +45,7 @@
     { "record_type": "exclusion", "capability": "OneDrive provisioning", "disposition": "not possible through Graph; reported as Blocked" },
 
     { "record_type": "blocker", "id": "B1", "summary": "No tenant validation", "missing_prerequisite": "Owner authorization naming a test tenant and session", "smallest_resolving_action": "Read-only Discover/Plan in that tenant" },
-    { "record_type": "blocker", "id": "B2", "summary": "No license on source or toolkit", "missing_prerequisite": "Owner licensing decision", "smallest_resolving_action": "Owner selects a license or confirms internal-only" },
+    { "record_type": "blocker", "id": "B2", "summary": "No license on source or toolkit", "missing_prerequisite": "Owner licensing decision", "smallest_resolving_action": "Owner selects a license or confirms internal-only", "resolution": "RESOLVED 2026-12-10: owner applied Apache-2.0 to the toolkit (LICENSE, NOTICE); copyright holder confirmation open" },
     { "record_type": "blocker", "id": "B3", "summary": "Not pushed", "missing_prerequisite": "Explicit approval and remote choice", "smallest_resolving_action": "Owner approves push target" },
 
     { "record_type": "learning", "id": "L1", "rule": "Test empty, single-item and -WhatIf cases of collection-returning or ShouldProcess-reachable PowerShell code; pipeline helpers change meaning under unrolling and preference variables.", "enforced_by": "tests/Unit/Fitness.Tests.ps1" }

@@ -9,6 +9,13 @@ Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 packag
 (`artifacts/M365.Provisioning-0.6.0.zip`, contract 1.5) is not rebuilt or replaced. Akole stays on 0.3.0 (contract
 1.2); nothing is transferred to a consumer by this version.
 
+### Licensing
+- **Apache License, Version 2.0.** Added `LICENSE` (official text), `NOTICE`, `THIRD_PARTY_NOTICES.md`,
+  `CONTRIBUTING.md` (DCO sign-off) and `SECURITY.md`. The module manifest `Copyright` now names the license, and
+  `PSData` gains `LicenseUri` and `ProjectUri`. Packages now include `LICENSE`, `NOTICE` and
+  `THIRD_PARTY_NOTICES.md`, and `package-manifest.json` gains `license: "Apache-2.0"`. Packages 0.2.0 to 0.6.0
+  (including the immutable 0.6.0 archive, SHA-256 `f96bd525…`) contain no license file and are not rebuilt.
+
 ### Changed (breaking)
 - **Unconfirmed writes exit nonzero.** An apply or rollback whose writes were all accepted, but at least one of which
   could not be read back (`verification.status` `Inconclusive`), is now `AppliedUnverified`, exit **8**. It was

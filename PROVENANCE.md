@@ -6,7 +6,26 @@ The source was only read; it was not modified.
 
 ## Licensing
 
-The source repository has no license file. This is a bounded finding (NOT_FOUND_IN_DECLARED_SCOPE): its root and
+**Decision (2026-12-10): Apache License, Version 2.0 (SPDX `Apache-2.0`).** The owner applied Apache-2.0 to this
+toolkit in the directive "AGBARA — Microsoft 365 Provisioning Toolkit Apache 2.0 licensing". `LICENSE` holds the
+official, unmodified text (SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`, fetched from
+apache.org). `NOTICE` names the copyright holder and the ITECH-derived portions; `THIRD_PARTY_NOTICES.md` lists the
+dependencies, which keep their own terms. It applies from version 0.7.0 (commit that adds `LICENSE`) onward. Packages
+0.2.0 to 0.6.0 were built without a license file and are not rebuilt; they are not retroactively relabeled.
+
+**Copyright holder.** The only holder ever recorded is "ITECH Development Charities" (module manifest, kept). `NOTICE`
+uses it. The owner states that the work is theirs (authorization below), and the `itechdc` organization is controlled
+by the owner's account (`ADMIN`). Whether the legal holder is ITECH Development Charities or the owner personally is
+**not established** by repository evidence; nothing new is invented. If the owner names a different holder, `NOTICE`
+and the manifest `Copyright` change and nothing else does.
+
+**Coverage of the ITECH-derived source.** The adapted items (table below) are covered by the owner's authority on the
+same basis as the redistribution authorization: 6 of the 9 source files were committed only by the owner, the other 3
+by the organization's service account `svc-asoju` under the owner's direction (DISCOVERED, confidence HIGH). On that
+record, the Apache-2.0 grant covers them. The source repository `itechdc/m365-collaboration-automation` itself is not
+licensed by this decision.
+
+*History (superseded 2026-12-10, kept as recorded):* The source repository has no license file. This is a bounded finding (NOT_FOUND_IN_DECLARED_SCOPE): its root and
 full file listing at the commit above. The absence of a license grants no redistribution right; it means all rights
 are reserved by the copyright holder. Both repositories are under the same owner account (itechdc), and reuse here
 is internal to that owner. **This repository also carries no license**, and the module manifest says
@@ -111,19 +130,20 @@ dependency is installed by whoever runs the toolkit, under that dependency's own
 | PSScriptAnalyzer | Analyzer gate only | 1.25.0 | License link to the project's LICENSE file (MIT is expected; not verified here) | None: not bundled |
 | actions/checkout, actions/upload-artifact | CI workflow (pushed; ran on GitHub Actions) | Pinned commit SHAs | GitHub Actions' own licenses | None: referenced, not copied |
 
-## Open items (redistribution authorized 2026-12-10; licensing still open)
+## Open items (redistribution authorized and Apache-2.0 applied, 2026-12-10)
 
 1. **Ownership.** *Resolved by the owner authorization of 2026-12-10 (above)* for redistribution within this toolkit
    and its authorized integrations. Residual, not blocking: confirm that `svc-asoju` is operated by or for the owner
    (three items), and that "ITECH Development Charities" (manifest copyright) and the `itechdc` organization are the
-   same holder, before choosing an outbound license.
+   same holder. Apache-2.0 was applied on the owner's instruction with these two confirmations still open; the holder
+   named in `NOTICE` follows the answer.
 2. **AI-assisted authorship.** Most of this repository was written with an AI assistant at the owner's direction.
    The owner should confirm its position on owning and licensing that output under its own policy and jurisdiction.
 3. **Microsoft.Graph.Authentication terms.** Not an issue while it is not bundled. Review before ever bundling it.
 4. **Microsoft and other trademarks** in names and documentation are descriptive only. Check them before any public
    name is chosen.
 
-## Licensing options (for owner disposition; none is selected)
+## Licensing options (decided 2026-12-10: option C, Apache-2.0; table kept as the record of the choice)
 
 | Option | Effect | Fits when |
 |---|---|---|
