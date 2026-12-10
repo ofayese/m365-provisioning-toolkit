@@ -612,6 +612,23 @@ remote HEAD equals local HEAD after that.
 | 0.4.0 (`8972998`, SHA-256 `8bcf1d4b…3f`) | 1.3 | Agbara `artifacts\`; the owner transferred it to Akole `C:\src\M365.Provisioning-0.4.0.zip`, staged at `C:\src\liz-installer\vendor\m365-provisioning\0.4.0\` | **Transferred, verified and staged; not active.** Akole verified independently: 87,628 bytes, the SHA-256 below, manifest 32/32, source `8972998…`, `SourceClean=true`, contract 1.3, module import, consumer disposition tests. No further transfer is requested |
 | 0.5.0 | 1.4 | not packaged | - |
 | 0.6.0 (`a73e9fb`, SHA-256 `f96bd525…5700`) | 1.5 | Agbara `artifacts\` only (record below) | **Not transferred**; Akole is not asked to upgrade |
+| 0.7.0 internal candidate (`8eaf803`, SHA-256 `9dcf6ad5…e97b`) | 2.0 | Agbara `artifacts\` only (record below) | **Independent candidate; not transferred.** Migration notes: integration contract §3a |
+
+**Package record, 0.7.0 internal candidate (built on Agbara 2026-12-10; retained there, not transferred, not published).**
+
+| Field | Value |
+| --- | --- |
+| Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.7.0-internal.zip` (ignored by Git), with `.sha256` |
+| Size | 132,608 bytes |
+| SHA-256 | `9dcf6ad5b05f4003f397211a6033729a2ddc98d2e463d7332685124e1b70e97b` |
+| Source commit | `8eaf803163ec2b002e25ceb815790a5b229e319b`, built from a fresh clone of that commit (`sourceClean: true`); version 0.7.0, contract 2.0, envelope schema 2.0 (1.0 included unchanged), runtime .NET 10.0.16 |
+| Distribution | `InternalCandidate`. License expression `Apache-2.0 AND LicenseRef-ITECH-Authorized-Redistribution`: the ITECH-derived portions are not relicensed until their rights holder is confirmed, so this is not a public release and no release asset exists |
+| Reproducibility | Two builds into separate directories gave the same SHA-256 (TESTED) |
+| Manifest and SBOM | 38 files plus `package-manifest.json` and `sbom.spdx.json` (SPDX 2.3, hash recorded in the manifest); every SHA-256 matches after an independent extraction, no unlisted file (TESTED) |
+| Extraction and import | Module imports from the extracted copy as 0.7.0 with 20 exports (adds `ConvertFrom-M365SetupEnvelope`); `Invoke-M365Setup.ps1 -Mode Validate` exits 0 on both example configurations and writes envelope `schemaVersion` 2.0 (TESTED) |
+| License files | `LICENSE` (canonical Apache-2.0 text, hash matches after line-ending normalization), `NOTICE`, `THIRD_PARTY_NOTICES.md` (TESTED) |
+| Content review | No configuration, evidence, test results or archives; GUIDs are only Microsoft well-known application IDs, synthetic test values and the module GUID (REVIEWED) |
+| Differences from the candidates | Versus `M365.Provisioning-0.7.0.zip` (`e13c660`, SHA-256 `c219f93f…0a80`, kept unchanged): adds `ConvertFrom-M365SetupEnvelope.ps1` and `envelope.v2.schema.json`; content changes in 18 files (envelope 1.0 restored, adoption semantics, licensing correction, docs); 7 further files differ only in line endings (fresh checkout). Its manifest says `license: "Apache-2.0"` for everything, which is withdrawn. Versus `M365.Provisioning-0.7.0-candidate-9b94e40.zip` (`9b94e40`, SHA-256 `34982b4f…ee50`, copied unchanged from the scratchpad build): adds the license files, the reader and the 2.0 schema |
 
 **Package record, 0.6.0 (built on Agbara 2026-12-10; retained there, not transferred).**
 
