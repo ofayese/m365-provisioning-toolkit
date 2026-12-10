@@ -532,7 +532,26 @@ the repository private, or confirm that public distribution of this code is auth
 | 0.3.0 (`11b6e0d`, SHA-256 `18682bb6…e516`) | 1.2 | Agbara `artifacts\`; installed on Akole | **Active integration** |
 | 0.4.0 (`8972998`, SHA-256 `8bcf1d4b…3f`) | 1.3 | Agbara `artifacts\`; the owner transferred it to Akole `C:\src\M365.Provisioning-0.4.0.zip`, staged at `C:\src\liz-installer\vendor\m365-provisioning\0.4.0\` | **Transferred, verified and staged; not active.** Akole verified independently: 87,628 bytes, the SHA-256 below, manifest 32/32, source `8972998…`, `SourceClean=true`, contract 1.3, module import, consumer disposition tests. No further transfer is requested |
 | 0.5.0 | 1.4 | not packaged | — |
-| 0.6.0 | 1.5 | Agbara only (record below, once built) | Not transferred; Akole is not asked to upgrade |
+| 0.6.0 (`a73e9fb`, SHA-256 `f96bd525…5700`) | 1.5 | Agbara `artifacts\` only (record below) | **Not transferred**; Akole is not asked to upgrade |
+
+**Package record, 0.6.0 (built on Agbara 2026-12-10; retained there, not transferred).**
+
+| Field | Value |
+|---|---|
+| Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.6.0.zip` (ignored by Git), with `M365.Provisioning-0.6.0.zip.sha256` |
+| Size | 106,601 bytes |
+| SHA-256 | `f96bd52564355131b0af53132da83172f0ea488e6b572d3ed86f1e715d605700` |
+| Source commit | `a73e9fbb1f3a3d738dd58b7f336b08b2dd1b8bd5` (clean tree, `sourceClean: true`); version 0.6.0, contract 1.5, runtime .NET 10.0.16 |
+| Reproducibility | A second build into another directory gave the same SHA-256 (TESTED) |
+| Manifest | 33 files (0.4.0 had 32: `Get-M365ReadCapability.ps1` added); every SHA-256 and size matches after an independent extraction, no unlisted file (TESTED) |
+| Extraction and import | Module imports from the extracted copy as 0.6.0 with 19 exports; `Invoke-M365Setup.ps1 -Mode Validate` exits 0 on both example configurations from the extracted copy (TESTED) |
+| Content review | No configuration, evidence, test results or archives; no tenant domain, credential or token; GUIDs are only Microsoft well-known application IDs, synthetic test values and the module GUID (REVIEWED) |
+| Third-party material | 2 files carry `Provenance: adapted from m365-collaboration-automation@1b1bca4` (`Private/Common.ps1`, `Public/Test-M365TenantBinding.ps1`), as in 0.3.0 and 0.4.0. Their distribution right is NOT_ESTABLISHED (B2): the package is not cleared for distribution beyond the owner's own machines |
+| Compatibility | Additive over contract 1.4 and 1.3: new `verificationSummary` on apply and rollback results and journals, new `Get-M365ReadCapability`, `coverage` on exports, `Partial` plan status refused by apply. Configuration and validation-scope schemas unchanged in shape for existing documents; both examples validate. Exit codes unchanged |
+| Partial behavior | Partial export (`coverage.complete: false`), partial plan (`Partial`), apply refusal with `PartialCoverage` and 0 writes: TESTED at `a73e9fb` (§11) |
+
+Later documentation commits change only this report, which the package does not contain; the module, scripts and
+schemas at HEAD are the packaged bytes.
 
 **Package record, 0.4.0 (built on Agbara; transferred by the owner and verified by Akole).**
 
@@ -582,7 +601,8 @@ configuration.
 | Partial export and plan (0.6.0) | Applications exported, sites excluded with the reason, no site fabricated; plan `Partial`; apply with the exact digest and every switch → `Blocked` (`PartialCoverage`), 0 writes; removing `coverage` → stale digest, 0 writes; `complete: true` cannot be declared | TESTED |
 | Live response shapes (0.6.0, sanitized fixtures) | Library `Documents` (`documentLibrary`) with `sharepointIds`; caller-visible link, user and inherited site-group permissions summarized without identifiers; drive-derived site ID PASS, drive in another site FAIL | TESTED |
 | Audit consistency and resource boundary (0.6.0) | `requests.json` entries = audit total = transport calls; only approved paths; no `sites`, no `children`; OneDrive drive read once | TESTED |
-| **Fresh gates, 0.6.0 after the audit (2026-12-09, PowerShell 7.6.11)** | Pester 5.7.1: 172/172. Pester 6.2.0: 172/172 (169 before, plus 3 new tests and 2 extended). PSScriptAnalyzer 1.25.0: PASS, 0 errors, 0 new, 76 accepted (unchanged baseline). Public exports 19/19. Workspace guard PASS before the changes | TESTED |
+| **Fresh gates, 0.6.0 after the audit (2026-12-09, PowerShell 7.6.11)** | Pester 5.7.1: 172/172. Pester 6.2.0: 172/172 (169 before, plus 3 new tests and 2 extended). PSScriptAnalyzer 1.25.0: PASS, 0 errors, 0 new, 76 accepted (unchanged baseline). Public exports 19/19. Workspace guard PASS before and after the changes | TESTED |
+| **Commit and package gates (2026-12-10, `a73e9fb`)** | Pester 5.7.1 172/172 and 6.2.0 172/172 rerun after the last doc edit; analyzer PASS (76 accepted, 0 new); `Invoke-M365Setup.ps1 -Mode Validate` exit 0 on both example configurations; validation-scope example and the local `config/b1-scope.json` valid against the v1 schema (`Test-Json`); secret review of the added lines: no GUID, e-mail, token or tenant domain; package build twice, same SHA-256; manifest 33/33; extracted import 0.6.0 | TESTED |
 | StrictMode probe (audit) | Module run under `Set-StrictMode -Version Latest` in its own scope: 109/169 tests fail. A caller's StrictMode was shown **not** to reach module scope, so this is not caller exposure; recorded as a limitation (§12). Entry scripts under StrictMode before the fix: 16/78 script scenarios exit 1; after: 78/78 | TESTED |
 | 403 on the first write (audit) | Run `Failed`, no `Succeeded` entry, no rollback, no verification, exactly 1 write call, journal on disk `Failed`. Passed without a code change: the toolkit did not have the LiZ helper's false-success defect | TESTED |
 | Inconclusive verification (audit) | Unreadable grant: entries `Inconclusive`, `verificationSummary.inconclusive = 2`, `VerificationInconclusive` reason, also in the journal file; all verified: no reason | TESTED |
@@ -658,3 +678,8 @@ configuration.
   plan reads for applications; no exact total is required, and differences are explained from `requests.json`. §6
   needs a non-operational tenant (P1–P7) and its own approval. A dedicated validation identity is an optional future
   decision.
+
+- **State: B1_FOLLOWUP_READY (2026-12-10).** Clean tree, scope valid against the schema, toolkit 0.6.0, PowerShell
+  7.6.11, Microsoft.Graph.Authentication 2.41.2 (the tested version), evidence directory ignored by Git. The owner runs,
+  signs in personally and cancels any consent prompt:
+  `pwsh -NoProfile -File D:\src\Projects\m365-provisioning-toolkit\config\b1-run.ps1`
