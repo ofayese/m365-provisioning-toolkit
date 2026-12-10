@@ -612,7 +612,23 @@ remote HEAD equals local HEAD after that.
 | 0.4.0 (`8972998`, SHA-256 `8bcf1d4b…3f`) | 1.3 | Agbara `artifacts\`; the owner transferred it to Akole `C:\src\M365.Provisioning-0.4.0.zip`, staged at `C:\src\liz-installer\vendor\m365-provisioning\0.4.0\` | **Transferred, verified and staged; not active.** Akole verified independently: 87,628 bytes, the SHA-256 below, manifest 32/32, source `8972998…`, `SourceClean=true`, contract 1.3, module import, consumer disposition tests. No further transfer is requested |
 | 0.5.0 | 1.4 | not packaged | - |
 | 0.6.0 (`a73e9fb`, SHA-256 `f96bd525…5700`) | 1.5 | Agbara `artifacts\` only (record below) | **Not transferred**; Akole is not asked to upgrade |
-| 0.7.0 internal candidate (`8eaf803`, SHA-256 `9dcf6ad5…e97b`) | 2.0 | Agbara `artifacts\` only (record below) | **Independent candidate; not transferred.** Migration notes: integration contract §3a |
+| 0.7.0 internal candidate (`8eaf803`, SHA-256 `9dcf6ad5…e97b`) | 2.0 | Agbara `artifacts\` only (record below) | Preserved; superseded by 0.7.1 for licensing; not transferred |
+| 0.7.1 (`aa8268f`, SHA-256 `33c3042c…8051`) | 2.0 | Agbara `artifacts\` only (record below) | **Prepared for a future, separately authorized integration checkpoint; not transferred, not activated, not published.** Checklist: integration contract §10a |
+
+**Package record, 0.7.1 (licensing finalized; built on Agbara 2026-12-10; retained there, not transferred, not published).**
+
+| Field | Value |
+| --- | --- |
+| Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.7.1.zip` (ignored by Git), with `.sha256` |
+| Size | 135,473 bytes |
+| SHA-256 | `33c3042ca6a67e32cd233f25b01055c5eba2b0a133a5675d7b1b982c468a8051` |
+| Source commit | `aa8268f5bdf9fe54e8ad021aff0a43489ae8b99b`, built from a fresh clone (`sourceClean: true`), `-Distribution Release`; version 0.7.1, contract 2.0, envelope schema 2.0, runtime .NET 10.0.16 |
+| Licensing | `license: "Apache-2.0"`; SBOM (SPDX 2.3) package and all 38 files `Apache-2.0`, no `LicenseRef`; the three ITECH-derived module files carry the ITECH Development Charities copyright in the SBOM and in their headers; `LICENSE` canonical (TESTED) |
+| Reproducibility | Two builds into separate directories gave the same SHA-256 (TESTED) |
+| Manifest and SBOM | 38 files plus `package-manifest.json` and `sbom.spdx.json`; every SHA-256 matches after an independent extraction, no unlisted file; SBOM file list equals the manifest and its hash matches (TESTED) |
+| Extraction and import | Imports as 0.7.1 with 20 exports, including `ConvertFrom-M365SetupEnvelope`; `Invoke-M365Setup.ps1 -Mode Validate` exits 0 on both example configurations with envelope `schemaVersion` 2.0. The packaged envelope 1.0 schema equals the 0.6.0 package's (TESTED) |
+| Content review | No configuration, evidence, credentials or archives; GUIDs are Microsoft well-known application IDs, synthetic values and the module GUID; the only addresses are synthetic `contoso` examples (REVIEWED) |
+| Differences from the 0.7.0 internal candidate | Same 38 paths. 23 files differ only by the SPDX (and ITECH attribution) header lines; the others changed are `NOTICE`, `PROVENANCE.md`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md`, `docs/integration-contract.md` and the module manifest (version and copyright line). No functional change |
 
 **Package record, 0.7.0 internal candidate (built on Agbara 2026-12-10; retained there, not transferred, not published).**
 
