@@ -3,6 +3,27 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
+## 0.7.1 — licensing finalized (not published; package built locally)
+
+No functional change. Integration contract **2.0**, envelope schema 2.0 (1.0 kept), exit code 8, module StrictMode,
+the ownership and adoption controls and the package protections are exactly as in 0.7.0.
+
+### Licensing
+
+- **The ITECH-derived portions are now Apache-2.0.** The owner confirmed that ITECH Development Charities owns the
+  relevant source and that the owner may license it under Apache-2.0 on its behalf, and that the owner operates and
+  controls `svc-asoju` (declarations quoted in `PROVENANCE.md`). ITECH Development Charities stays their copyright
+  holder (`NOTICE`: "Portions Copyright (c) ITECH Development Charities"); its historical "All rights reserved"
+  notice is preserved as a record and superseded by the grant. No copyright is transferred.
+- The package `license` and the SBOM become `Apache-2.0` (was `Apache-2.0 AND
+  LicenseRef-ITECH-Authorized-Redistribution` in the 0.7.0 internal candidate, which is kept unchanged). The SBOM
+  records each file's SPDX header (`licenseInfoInFiles`) and the ITECH copyright on the three derived module files.
+- Every PowerShell source file starts with `# SPDX-License-Identifier: Apache-2.0`; the six ITECH-derived script and
+  workflow files also carry the ITECH attribution line. `LICENSE` is unchanged and authoritative.
+- `CONTRIBUTING.md` records the approved AI-assisted development policy.
+- The build gains `-Distribution Release` (zip `M365.Provisioning-<version>.zip`); it still publishes nothing.
+- Integration contract §10a: migration checklist from contract 1.x to 2.0.
+
 ## 0.7.0 — unreleased (internal candidate; merged into `feature/foundation`)
 
 Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 package

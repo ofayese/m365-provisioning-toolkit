@@ -1,10 +1,10 @@
-# Integration contract - M365.Provisioning 0.7.0
+# Integration contract - M365.Provisioning 0.7.1
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **2.0** (0.7.0). The major version changed because one outcome now exits differently: an apply or
+Contract version: **2.0** (0.7.0; unchanged in 0.7.1, which changes licensing only). The major version changed because one outcome now exits differently: an apply or
 rollback whose writes were all accepted, but at least one of which could not be read back, used to exit 0
 (`Succeeded`) and now exits 8 (`AppliedUnverified`). Nothing else changed incompatibly; 1.0 to 1.5 were additive (see
 `CHANGELOG.md`). The new status value lives only in **envelope schema 2.0**: 0.7.0 writes `schemaVersion` `"2.0"`,
@@ -429,11 +429,14 @@ or files (folders only). A request for one of these is rejected by the configura
 Integration does not need a published module. Build a package from a committed revision:
 
 ```powershell
-./scripts/Build-M365ProvisioningPackage.ps1        # -> artifacts/M365.Provisioning-<version>.zip and .zip.sha256
+./scripts/Build-M365ProvisioningPackage.ps1 -Distribution Release   # -> artifacts/M365.Provisioning-<version>.zip and .zip.sha256
 ```
 
-The zip keeps the repository layout and contains `package-manifest.json` (version, contract version, source commit,
-`sourceClean`, and the SHA-256 and size of every file). It is reproducible for the same commit and .NET runtime.
+The zip keeps the repository layout and contains `package-manifest.json` (version, contract version, (0.7.0)
+`envelopeSchemaVersion`, `license`, `distribution`, `sbom`, source commit, `sourceClean`, and the SHA-256 and size of
+every file) and (0.7.0) `sbom.spdx.json` (SPDX 2.3). It is reproducible for the same commit and .NET runtime. Without
+`-Distribution Release` the build writes `M365.Provisioning-<version>-internal.zip` (`InternalCandidate`). An
+existing archive is never overwritten.
 
 The consumer:
 
@@ -445,6 +448,22 @@ The consumer:
 5. needs PowerShell 7.4+ and `Microsoft.Graph.Authentication` 2.x (2.41.x tested locally), installed by the consumer.
 
 An upgrade is a new pinned version and hash. Plans and digests do not carry over between tool versions.
+
+### 10a. Migration checklist: contract 1.x to 2.0 (for a future, separately authorized integration checkpoint)
+
+Prepared for consumers such as Akole's LiZ installer, which stays on 0.3.0 (contract 1.2) until the owner authorizes
+the checkpoint. Nothing here transfers or activates a package.
+
+| # | Item | What the consumer does | Verified by |
+|---|---|---|---|
+| 1 | Envelope schema negotiation | Read `schemaVersion` first; validate 1.0 envelopes against the 1.0 schema and 2.0 against 2.0; refuse any other version (§3a). Or call `ConvertFrom-M365SetupEnvelope` | Consumer test with a 1.0, a 2.0 and a `3.0` envelope |
+| 2 | Exit code 8 | Treat 8 as not successful; never map an unknown or new exit code to success | Consumer test: exit 8 stops the install step |
+| 3 | `AppliedUnverified` | Keep the journal; do not re-apply the same plan; do not roll back on this alone; re-run `Plan` or `Drift` with a session that can read the permissions, and accept only `NoChanges` | Consumer test plus runbook step |
+| 4 | `ExternallyManaged` | Expect exports to declare `ExternallyManaged` and plans to propose no change or tag for those resources; differences arrive as `Drift` findings, not actions | Plan of an unchanged export has no actions |
+| 5 | Explicit adoption | Pass `-AllowAdoption` only for a reviewed, complete plan whose `AdoptApplication` actions the resource owner approved; record who approved which digest | Apply without the switch returns `AuthorizationRequired` and writes nothing |
+| 6 | Ownership records | Show `ownership[]` with the plan; it is part of the digest | Digest changes when ownership changes |
+| 7 | Partial plans | Never apply a `Partial` plan; Apply refuses it (`PartialCoverage`) | Apply of a partial plan writes nothing |
+| 8 | Package license and provenance | Pin version and SHA-256; check `package-manifest.json` (`sourceClean: true`, `contractVersion` 2.0, `envelopeSchemaVersion` 2.0, `license`); check `sbom.spdx.json` against its manifest hash; keep `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` with the vendored copy | Hash and manifest checks before extraction |
 
 ## 11. What a grant check proves, and what it does not (1.2)
 

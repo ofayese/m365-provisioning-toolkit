@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # SharePoint site, library, column, folder and OneDrive planning. Read-only.
 
 $script:M365TkRoleRank = @{ read = 1; write = 2; owner = 3; fullcontrol = 4 }

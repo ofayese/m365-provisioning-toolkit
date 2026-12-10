@@ -14,7 +14,35 @@ portions with their preserved notice; `THIRD_PARTY_NOTICES.md` lists the
 dependencies, which keep their own terms. It applies from version 0.7.0 (commit that adds `LICENSE`) onward. Packages
 0.2.0 to 0.6.0 were built without a license file and are not rebuilt; they are not retroactively relabeled.
 
-**Copyright holder (corrected 2026-12-10, directive "B1 closure, v0.7.0 consolidation and Apache-2.0 licensing").**
+**Owner-provided declarations (recorded 2026-12-10, quoted exactly).** These are authorizations and statements of
+fact provided by the owner; they are recorded as such, not as independently verified legal findings.
+
+| Subject | Owner declaration | Directive |
+|---|---|---|
+| Authorship and redistribution | *"I created the Itech Repo and it's work I did and I am giving the rights to redistribute."* | "Explicit ITECH source ownership and redistribution authorization" |
+| Control of the service account `svc-asoju` ("Aṣojú Dev") | *"I run the svc-asoju account."* and *"I operate and control svc-asoju."* | "Apache-2.0 acceptance and final contract consolidation"; "Engineering milestone acceptance and final provenance disposition" |
+| Copyright holder and licensing authority | *"I confirm that ITECH Development Charities owns the relevant source code and that I have the authority to authorize its licensing under Apache-2.0 on its behalf."* | "Final copyright authorization, Apache-2.0 completion and v0.7.1 package" |
+
+These are kept distinct. Authorship: the owner wrote 6 of the 9 reused source files; `svc-asoju`, which the owner
+operates and controls, committed the other 3. Account control is not a copyright transfer and none is inferred from
+it. Redistribution: authorized by the owner. Copyright: **ITECH Development Charities** owns the relevant ITECH
+source; nothing in this toolkit transfers that copyright to anyone. Licensing: the owner authorized Apache-2.0 for
+that material on ITECH Development Charities' behalf.
+
+**Final licensing disposition (0.7.1, 2026-12-10).** The whole toolkit, including the ITECH-derived portions, is
+licensed under Apache-2.0 (SPDX `Apache-2.0`). Copyright: the ITECH-derived portions remain *Copyright (c) ITECH
+Development Charities*; the other source is held by the M365.Provisioning contributors as recorded in the Git
+history (owner-directed, AI-assisted development; see `CONTRIBUTING.md`). The source repository's historical notice
+"(c) ITECH Development Charities. All rights reserved." is preserved as a historical record in `NOTICE`; for the
+material in this toolkit it is superseded by the authorized Apache-2.0 grant, and the copyright attribution it
+carries stays. Each PowerShell source file carries `SPDX-License-Identifier: Apache-2.0`, and the six ITECH-derived
+script and workflow files (all seven items except `.gitignore`) also carry the ITECH attribution line. `LICENSE` stays the authoritative, unmodified text. The authorization
+covers only the ITECH-derived material listed below; it does not extend to any third-party dependency, which keeps
+its own terms (`THIRD_PARTY_NOTICES.md`). Packages built before this disposition (0.2.0 to 0.7.0, including the
+0.7.0 internal candidate with `Apache-2.0 AND LicenseRef-ITECH-Authorized-Redistribution`) keep their bytes and their
+recorded licensing; this decision does not change them retroactively. 0.7.1 is the first package built under it.
+
+*History (superseded by the final disposition above; kept as recorded):* **Copyright holder (corrected 2026-12-10, directive "B1 closure, v0.7.0 consolidation and Apache-2.0 licensing").**
 The first licensing commit (e13c660) named "ITECH Development Charities" as the holder of the whole toolkit. That was
 not supported by evidence and is withdrawn: `NOTICE` and the manifest now name "the M365.Provisioning contributors
 (see the Git history)" for the original source, which assigns copyright to no legal entity. The notice the source
@@ -22,7 +50,7 @@ repository carries, "(c) ITECH Development Charities. All rights reserved." (its
 ITECH-derived portions only. Whether their legal holder is ITECH Development Charities or the owner personally is
 **not established** (CONTROLLING_VALUE = NOT_ESTABLISHED); nothing is invented.
 
-**Coverage of the ITECH-derived source.** The adapted items (table below) are redistributed under the owner's
+*History (superseded):* **Coverage of the ITECH-derived source.** The adapted items (table below) are redistributed under the owner's
 authorization quoted below: "I created the Itech Repo and it's work I did and I am giving the rights to redistribute."
 6 of the 9 source files were committed only by the owner, the other 3 by the organization's service account
 `svc-asoju` (DISCOVERED, confidence HIGH; that the owner controls `svc-asoju` is not confirmed). Because the legal
@@ -142,11 +170,12 @@ dependency is installed by whoever runs the toolkit, under that dependency's own
 1. **Ownership.** *Resolved by the owner authorization of 2026-12-10 (above)* for redistribution within this toolkit
    and its authorized integrations. Residual, not blocking: confirm that `svc-asoju` is operated by or for the owner
    (three items), and who legally holds the ITECH-derived material (ITECH Development Charities, the owner
-   personally, or another holder). **Open, blocking the Apache-2.0 grant for the ITECH-derived portions and public
-   distribution of packages that contain them.** The owner-original source is Apache-2.0 now; the derived portions
-   follow the answer.
-2. **AI-assisted authorship.** Most of this repository was written with an AI assistant at the owner's direction.
-   The owner should confirm its position on owning and licensing that output under its own policy and jurisdiction.
+   personally, or another holder). *Resolved 2026-12-10 by the owner declarations above:* `svc-asoju` is operated
+   and controlled by the owner; ITECH Development Charities owns the relevant source and the owner is authorized to
+   license it under Apache-2.0, which is applied from 0.7.1.
+2. **AI-assisted authorship.** *Resolved 2026-12-10:* the owner approved the AI-assisted development policy recorded
+   in `CONTRIBUTING.md` (human-directed, human-reviewed; licensing only to the extent of rights held; no AI agent is a
+   copyright holder; no blanket copyright claim over purely AI-generated material).
 3. **Microsoft.Graph.Authentication terms.** Not an issue while it is not bundled. Review before ever bundling it.
 4. **Microsoft and other trademarks** in names and documentation are descriptive only. Check them before any public
    name is chosen.

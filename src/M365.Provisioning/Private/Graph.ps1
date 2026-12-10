@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
 # Microsoft Graph transport. Every tenant call in this module goes through Invoke-M365TkGraphRequest.
 #
 # Provenance: status parsing, fixed-word error classification, bounded retry and Retry-After handling are adapted

@@ -1,8 +1,8 @@
 M365.Provisioning (Microsoft 365 Provisioning & Administration Toolkit)
 Copyright 2026 the M365.Provisioning contributors (see the Git history).
+Portions Copyright (c) ITECH Development Charities.
 
-Except for the portions identified below, this product is licensed under the
-Apache License, Version 2.0 (see LICENSE).
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 ITECH-derived portions. Seven items are adapted from the repository
 itechdc/m365-collaboration-automation (commit 1b1bca4); PROVENANCE.md lists
@@ -10,16 +10,15 @@ them and how each was transformed. Three of them are distributed in the
 package: parts of src/M365.Provisioning/Private/Graph.ps1 (status,
 classification, retry), src/M365.Provisioning/Public/Test-M365TenantBinding.ps1
 and the New-M365TkCheck function in src/M365.Provisioning/Private/Common.ps1.
-The source repository carries the notice:
+ITECH Development Charities owns that material and remains its copyright
+holder. On 2026-12-10 the toolkit's owner, authorized to act on its behalf,
+licensed it under the Apache License, Version 2.0. The source repository's
+historical notice, preserved here as a record, reads:
 
     (c) ITECH Development Charities. All rights reserved.
 
-That notice is preserved here. These portions are redistributed under the
-authorization given by their author on 2026-12-10. They are not relicensed
-under the Apache License, Version 2.0 until the identity of their legal rights
-holder is confirmed by the owner; until then, no license beyond that
-redistribution authorization is granted for them. No clean-room
-implementation is claimed for them.
+For the material in this product, that reservation is superseded by the
+Apache-2.0 grant; the copyright attribution stays.
 
 This product does not include third-party software. It depends at run time on
 software installed separately by the user (PowerShell and the Microsoft Graph

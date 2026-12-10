@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
 function Test-M365TenantBinding {
     <#
     .SYNOPSIS

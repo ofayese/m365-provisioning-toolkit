@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Offline test harness. Nothing here authenticates or contacts Microsoft 365.
 # Shims make the Graph commands resolvable without importing Microsoft.Graph.Authentication; each throws unless a
 # test mocks it, so a missing mock can never reach a real command.

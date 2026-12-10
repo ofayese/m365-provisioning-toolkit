@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Least-privilege Microsoft Graph permissions per capability. Each requirement passes when the session holds any
 # one of its accepted permissions (listed least-privileged first). Sources: Microsoft Learn permission tables for
 # each API used (applications, servicePrincipals, appRoleAssignedTo, oauth2PermissionGrants, groups, sites, lists,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 BeforeAll {
     . "$PSScriptRoot/../TestHarness.ps1"
     Import-Module "$PSScriptRoot/../../src/M365.Provisioning/M365.Provisioning.psd1" -Force

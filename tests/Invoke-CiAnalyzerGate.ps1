@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
 #requires -Version 7.4
-# Provenance: copied unchanged from itechdc/m365-collaboration-automation tests/Invoke-CiAnalyzerGate.ps1 at 1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341.
+# Provenance: copied (unchanged apart from the comment lines at the top) from itechdc/m365-collaboration-automation tests/Invoke-CiAnalyzerGate.ps1 at 1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341.
 <#
 .SYNOPSIS
 Fails when PSScriptAnalyzer reports a finding that the reviewed baseline does not accept.

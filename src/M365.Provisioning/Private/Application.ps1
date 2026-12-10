@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Entra application discovery and planning. Read-only: planning produces actions, it never sends writes.
 
 $script:M365TkApplicationSelect = 'id,appId,displayName,signInAudience,tags,web,publicClient,requiredResourceAccess,keyCredentials,passwordCredentials'

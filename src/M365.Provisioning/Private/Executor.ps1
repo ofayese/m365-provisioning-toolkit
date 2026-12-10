@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Executes planned actions in order. Writes are possible only while $script:M365TkWriteGate is set by an
 # authorized apply or rollback. The first failure stops the run; later actions are recorded as NotRun.
 

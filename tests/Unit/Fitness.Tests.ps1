@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Architecture fitness functions: executable checks for the toolkit's structural rules.
 BeforeDiscovery {
     $script:root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -113,7 +114,8 @@ Describe 'Fitness: defect classes found while building this toolkit' {
 
     It 'loads the module under StrictMode, so a missing property or variable inside it is an error (0.7.0)' {
         $text = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'M365.Provisioning.psm1') -Raw
-        $text | Should -Match '\ASet-StrictMode -Version Latest\r?\n'
+        # Only comment lines (the SPDX header, 0.7.1) may precede it: it is the first statement.
+        $text | Should -Match '\A(#[^\r\n]*\r?\n)*Set-StrictMode -Version Latest\r?\n'
     }
 
     It 'carries the unmodified Apache-2.0 text, its notices and matching manifest metadata (0.7.0)' {
@@ -126,13 +128,15 @@ Describe 'Fitness: defect classes found while building this toolkit' {
         $manifest.PrivateData.PSData.LicenseUri | Should -Match '/LICENSE$'
         $manifest.Copyright | Should -Match 'Apache License, Version 2\.0'
         $manifest.Copyright | Should -Not -Match 'All rights reserved'
-        # No legal entity is named as holder of the whole toolkit without evidence (corrected after e13c660);
-        # the source's own notice is preserved for the ITECH-derived portions only.
-        $manifest.Copyright | Should -Not -Match 'ITECH Development Charities'
+        # No legal entity is named as holder of the whole toolkit (corrected after e13c660). From 0.7.1 the
+        # ITECH-derived portions are Apache-2.0 with ITECH Development Charities kept as their copyright holder, and
+        # the source's historical notice is preserved as a record.
+        $manifest.Copyright | Should -Match 'contributors; portions \(c\) ITECH Development Charities'
         $notice = Get-Content -LiteralPath (Join-Path $root 'NOTICE') -Raw
         $notice | Should -Not -Match '(?m)^Copyright \d{4} ITECH'
+        $notice | Should -Match '(?m)^Portions Copyright \(c\) ITECH Development Charities\.'
         $notice | Should -Match ([regex]::Escape('(c) ITECH Development Charities. All rights reserved.'))
-        $notice | Should -Match 'not relicensed'
+        $notice | Should -Not -Match 'LicenseRef|not relicensed'
         $build = Get-Content -LiteralPath (Join-Path $root 'scripts/Build-M365ProvisioningPackage.ps1') -Raw
         foreach ($name in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') { $build | Should -Match "Path = '$([regex]::Escape($name))'" }
     }
@@ -149,6 +153,8 @@ Describe 'Package build (0.7.0)' {
         $result = & (Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1') -OutputDirectory $out -AllowDirty
         $result.distribution | Should -Be 'InternalCandidate'
         Split-Path -Leaf $result.package | Should -Match '-internal\.zip$'
+        $release = & (Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1') -OutputDirectory (Join-Path $TestDrive 'rel') -Distribution Release -AllowDirty
+        Split-Path -Leaf $release.package | Should -Be "M365.Provisioning-$($release.version).zip"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip = [IO.Compression.ZipFile]::OpenRead($result.package)
         try {
@@ -160,11 +166,29 @@ Describe 'Package build (0.7.0)' {
         $sbom = $sbomText | ConvertFrom-Json
         $sbom.spdxVersion | Should -Be 'SPDX-2.3'
         $manifest.envelopeSchemaVersion | Should -Be '2.0'
-        $manifest.license | Should -Be 'Apache-2.0 AND LicenseRef-ITECH-Authorized-Redistribution'
+        $manifest.license | Should -Be 'Apache-2.0'
+        $sbomText | Should -Not -Match 'LicenseRef'
         $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false).GetBytes($sbomText))).ToLowerInvariant()
         $manifest.sbom.sha256 | Should -Be $sha
         @($sbom.files.fileName | ForEach-Object { $_.Substring(2) } | Sort-Object) | Should -Be @($manifest.files.path | Sort-Object)
-        ($sbom.files | Where-Object fileName -eq './src/M365.Provisioning/Public/Test-M365TenantBinding.ps1').licenseConcluded | Should -Be 'LicenseRef-ITECH-Authorized-Redistribution'
+        $binding = $sbom.files | Where-Object fileName -eq './src/M365.Provisioning/Public/Test-M365TenantBinding.ps1'
+        $binding.licenseConcluded | Should -Be 'Apache-2.0'
+        $binding.licenseInfoInFiles | Should -Be @('Apache-2.0')
+        $binding.copyrightText | Should -Match 'ITECH Development Charities'
+        @($sbom.files.licenseConcluded | Sort-Object -Unique) | Should -Be @('Apache-2.0')
         { & (Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1') -OutputDirectory $out -AllowDirty } | Should -Throw '*immutable*'
+    }
+}
+
+Describe 'Source license headers (0.7.1)' {
+    It 'starts every PowerShell source file with the Apache-2.0 SPDX identifier, and keeps ITECH attribution' {
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $script:root 'src'), (Join-Path $script:root 'scripts'), (Join-Path $script:root 'tests') -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1')
+        $files.Count | Should -BeGreaterThan 30
+        foreach ($file in $files) {
+            (Get-Content -LiteralPath $file.FullName -TotalCount 1) | Should -Be '# SPDX-License-Identifier: Apache-2.0' -Because $file.Name
+        }
+        foreach ($relative in 'src/M365.Provisioning/Private/Graph.ps1', 'src/M365.Provisioning/Private/Common.ps1', 'src/M365.Provisioning/Public/Test-M365TenantBinding.ps1', 'tests/Invoke-CiPesterValidation.ps1', 'tests/Invoke-CiAnalyzerGate.ps1', '.github/workflows/pester.yml') {
+            (Get-Content -LiteralPath (Join-Path $script:root $relative) -TotalCount 2)[1] | Should -Match '^# Portions Copyright \(c\) ITECH Development Charities' -Because $relative
+        }
     }
 }

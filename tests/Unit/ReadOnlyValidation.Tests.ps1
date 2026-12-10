@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # B1 capabilities: grant request bodies per target, the request audit, requested-versus-granted permissions,
 # library folder discovery, the read-only validation runner and the portable package. Offline only.
 BeforeAll {

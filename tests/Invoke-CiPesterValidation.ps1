@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
 #requires -Version 7.4
 # Provenance: adapted from itechdc/m365-collaboration-automation tests/Invoke-CiPesterValidation.ps1 at 1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341.
 <#

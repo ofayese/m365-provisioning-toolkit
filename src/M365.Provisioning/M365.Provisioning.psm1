@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 Set-StrictMode -Version Latest
 
 $script:M365TkModuleRoot = $PSScriptRoot

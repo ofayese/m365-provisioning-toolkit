@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 #requires -Version 7.4
 <#
 .SYNOPSIS
@@ -18,8 +19,8 @@ Output goes to -OutputDirectory (default: ./artifacts, ignored by Git). Nothing 
 
 (0.7.0) An existing archive is never overwritten: archives are immutable evidence, so the build stops if the target
 name exists. -Distribution InternalCandidate (the default) names the zip M365.Provisioning-<version>-internal.zip and
-records distribution = InternalCandidate: use it while the rights in the ITECH-derived portions are unconfirmed
-(NOTICE). Release is for a package cleared for distribution. The zip also carries sbom.spdx.json, an SPDX 2.3
+records distribution = InternalCandidate. -Distribution Release names it M365.Provisioning-<version>.zip, for a
+package whose licensing is final (0.7.1 and later: everything Apache-2.0, NOTICE); it still publishes nothing. The zip also carries sbom.spdx.json, an SPDX 2.3
 software bill of materials generated from the same file list, with created = the commit time so it is reproducible.
 
 .EXAMPLE
@@ -76,15 +77,15 @@ $records = @($files | ForEach-Object {
 # Ordinal order, so the entry order does not depend on the machine's culture.
 $records = @([Linq.Enumerable]::OrderBy([object[]]$records, [Func[object, string]] { param($r) $r.path }, [StringComparer]::Ordinal))
 
-# Licensing per file (NOTICE): the ITECH-derived portions are distributed under their author's authorization and are
-# not relicensed under Apache-2.0 until their rights holder is confirmed.
-$itechRef = 'LicenseRef-ITECH-Authorized-Redistribution'
-$fileLicense = @{
-    'src/M365.Provisioning/Public/Test-M365TenantBinding.ps1' = $itechRef
-    'src/M365.Provisioning/Private/Graph.ps1'                 = "Apache-2.0 AND $itechRef"
-    'src/M365.Provisioning/Private/Common.ps1'                = "Apache-2.0 AND $itechRef"
-}
-$packageLicense = "Apache-2.0 AND $itechRef"
+# Licensing (0.7.1, NOTICE): every packaged file is Apache-2.0. The ITECH-derived files remain Copyright (c) ITECH
+# Development Charities, which authorized the grant; their copyright text says so.
+$itechDerived = @(
+    'src/M365.Provisioning/Public/Test-M365TenantBinding.ps1'
+    'src/M365.Provisioning/Private/Graph.ps1'
+    'src/M365.Provisioning/Private/Common.ps1'
+)
+$packageLicense = 'Apache-2.0'
+$contributors = 'Copyright 2026 the M365.Provisioning contributors'
 $utf8 = [Text.UTF8Encoding]::new($false)
 
 # SPDX 2.3 bill of materials. Deterministic: created is the commit time, and every value comes from the file list.
@@ -103,7 +104,7 @@ $sbom = [ordered]@{
             downloadLocation = "git+https://github.com/ofayese/m365-provisioning-toolkit@$commit"; filesAnalyzed = $true
             packageVerificationCode = [ordered]@{ packageVerificationCodeValue = $verificationCode }
             licenseConcluded = $packageLicense; licenseDeclared = $packageLicense
-            copyrightText = 'Copyright 2026 the M365.Provisioning contributors; ITECH-derived portions: (c) ITECH Development Charities. All rights reserved. (see NOTICE)'
+            copyrightText = "$contributors; portions Copyright (c) ITECH Development Charities (see NOTICE)"
             comment = "distribution: $Distribution; contract 2.0; envelope schema 2.0 (1.0 kept for historical envelopes)"
         }
         [ordered]@{
@@ -119,16 +120,14 @@ $sbom = [ordered]@{
         }
     )
     files             = @($records | ForEach-Object {
-            $license = if ($fileLicense.ContainsKey($_.path)) { $fileLicense[$_.path] } else { 'Apache-2.0' }
+            $head = [IO.File]::ReadAllText($_.full)
+            $declared = if ($head.Length -gt 0 -and $head.Substring(0, [Math]::Min(300, $head.Length)) -match 'SPDX-License-Identifier: Apache-2\.0') { 'Apache-2.0' } else { 'NOASSERTION' }
+            $copyright = if ($_.path -in $itechDerived) { "$contributors; Copyright (c) ITECH Development Charities" } else { 'NOASSERTION' }
             [ordered]@{
                 SPDXID = 'SPDXRef-File-' + ($_.path -replace '[^A-Za-z0-9.-]', '-'); fileName = "./$($_.path)"
                 checksums = @([ordered]@{ algorithm = 'SHA1'; checksumValue = $_.sha1 }, [ordered]@{ algorithm = 'SHA256'; checksumValue = $_.sha256 })
-                licenseConcluded = $license; licenseInfoInFiles = @('NOASSERTION'); copyrightText = 'NOASSERTION'
+                licenseConcluded = 'Apache-2.0'; licenseInfoInFiles = @($declared); copyrightText = $copyright
             }
-        })
-    hasExtractedLicensingInfos = @([ordered]@{
-            licenseId = $itechRef; name = 'ITECH-derived portions: authorized redistribution'
-            extractedText = 'Preserved notice: (c) ITECH Development Charities. All rights reserved. Redistributed under the authorization given by their author on 2026-12-10; not licensed under Apache-2.0 until their rights holder is confirmed. See NOTICE and PROVENANCE.md.'
         })
     relationships     = @(
         @([ordered]@{ spdxElementId = 'SPDXRef-DOCUMENT'; relationshipType = 'DESCRIBES'; relatedSpdxElement = 'SPDXRef-Package-M365.Provisioning' })

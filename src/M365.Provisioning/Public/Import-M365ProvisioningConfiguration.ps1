@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 function Import-M365ProvisioningConfiguration {
     <#
     .SYNOPSIS

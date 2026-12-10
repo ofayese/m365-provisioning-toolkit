@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
 # Shared value types and serialization. Nothing here contacts Microsoft 365.
 
 $script:M365TkSchemaVersion = '1.0'

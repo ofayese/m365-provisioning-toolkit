@@ -1,10 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
 @{
     RootModule        = 'M365.Provisioning.psm1'
-    ModuleVersion     = '0.7.0'
+    ModuleVersion     = '0.7.1'
     GUID              = '8d0f4b7e-3a52-4c51-9d0e-6f1f6c2b9a41'
     Author            = 'ITECH Development Charities'
     CompanyName       = 'ITECH Development Charities'
-    Copyright         = '(c) 2026 the M365.Provisioning contributors. Licensed under the Apache License, Version 2.0, except the ITECH-derived portions listed in NOTICE.'
+    Copyright         = '(c) 2026 the M365.Provisioning contributors; portions (c) ITECH Development Charities. Licensed under the Apache License, Version 2.0.'
     Description       = 'General-purpose Microsoft 365 provisioning and administration: discovery, desired-state planning, digest-bound apply, export, drift detection and rollback for Entra applications, consent, SharePoint and OneDrive.'
     PowerShellVersion = '7.4'
     # Microsoft.Graph.Authentication supplies Invoke-MgGraphRequest and Get-MgContext. It is not declared in

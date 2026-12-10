@@ -22,6 +22,23 @@ If a change contains code you did not write, say where it comes from and under w
 and in `THIRD_PARTY_NOTICES.md`. Code under a license incompatible with Apache-2.0 is not accepted. If you used an AI
 assistant, you remain responsible for the origin of what you submit.
 
+Every PowerShell source file starts with `# SPDX-License-Identifier: Apache-2.0`. Keep existing copyright and
+attribution lines (the ITECH-derived files also carry `Portions Copyright (c) ITECH Development Charities`). Do not
+copy the license text into files; `LICENSE` is authoritative.
+
+## AI-assisted development (approved by the owner, 2026-12-10)
+
+This toolkit is developed with AI assistance, directed by its human owner. That is permitted on these terms:
+
+- Humans define the requirements and the architecture, review every change, and accept it before it is merged.
+- Changes pass the automated gates (both Pester versions, PSScriptAnalyzer, the fitness tests) before acceptance.
+- New dependencies get a provenance and license review (`THIRD_PARTY_NOTICES.md`).
+- The human maintainers are accountable for the published source, its security and its licensing compliance.
+- Third-party attribution and notices are preserved.
+- License grants extend only to rights actually held or legitimately authorized.
+- No AI agent is named as an author or copyright holder. No blanket copyright claim is made over purely AI-generated
+  material, whatever the applicable law provides; the project license applies to the extent rights exist.
+
 ## Never commit tenant data
 
 The repository is public. Do not commit or paste into issues or pull requests:

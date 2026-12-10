@@ -1,4 +1,6 @@
-# Provenance: adapted from itechdc/m365-collaboration-automation .github/workflows/pester.yml at 1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341 (unchanged apart from this line).
+# SPDX-License-Identifier: Apache-2.0
+# Portions Copyright (c) ITECH Development Charities; licensed under Apache-2.0 with its authorization (see NOTICE).
+# Provenance: adapted from itechdc/m365-collaboration-automation .github/workflows/pester.yml at 1b1bca4da5dce5ae95ec8873cc0b6ed9d4c2f341 (unchanged apart from the comment lines at the top).
 name: Pester validation
 
 on:

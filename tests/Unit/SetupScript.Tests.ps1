@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # The standalone script's contract: one JSON envelope on stdout and a stable exit code. Runs in a child process.
 # The wrapper defines Get-MgContext and Invoke-MgGraphRequest as functions, which take precedence over the Graph
 # SDK cmdlets, so no run can authenticate or reach Microsoft 365 even where the SDK is installed.

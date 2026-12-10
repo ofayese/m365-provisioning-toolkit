@@ -96,10 +96,10 @@ Provenance of the code adapted from `m365-collaboration-automation` is recorded 
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`), from 2026-12-10 and version 0.7.0
-onward, except the portions adapted from `itechdc/m365-collaboration-automation`. Those keep their existing notice
-"(c) ITECH Development Charities. All rights reserved." and are redistributed under their author's authorization; they
-are not relicensed under Apache-2.0 until the owner confirms who legally holds their rights ([NOTICE](NOTICE),
-[PROVENANCE.md](PROVENANCE.md)). Packages built while that is open are internal candidates, not public releases. Dependencies such as PowerShell and the Microsoft Graph
+onward; from 0.7.1 this includes the portions adapted from `itechdc/m365-collaboration-automation`, which remain
+Copyright (c) ITECH Development Charities and are licensed under Apache-2.0 with its authorization ([NOTICE](NOTICE),
+[PROVENANCE.md](PROVENANCE.md)). Development is AI-assisted and human-directed ([CONTRIBUTING.md](CONTRIBUTING.md)).
+No package is published as a release asset; packages are built locally (`artifacts/`). Dependencies such as PowerShell and the Microsoft Graph
 PowerShell SDK are not included and keep their own terms ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 Portable packages built before this change (0.2.0 to 0.6.0) contain no license file.
 
