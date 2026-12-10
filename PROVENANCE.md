@@ -9,20 +9,27 @@ The source was only read; it was not modified.
 **Decision (2026-12-10): Apache License, Version 2.0 (SPDX `Apache-2.0`).** The owner applied Apache-2.0 to this
 toolkit in the directive "AGBARA — Microsoft 365 Provisioning Toolkit Apache 2.0 licensing". `LICENSE` holds the
 official, unmodified text (SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`, fetched from
-apache.org). `NOTICE` names the copyright holder and the ITECH-derived portions; `THIRD_PARTY_NOTICES.md` lists the
+apache.org). `NOTICE` names the contributors as holders of the original source, and identifies the ITECH-derived
+portions with their preserved notice; `THIRD_PARTY_NOTICES.md` lists the
 dependencies, which keep their own terms. It applies from version 0.7.0 (commit that adds `LICENSE`) onward. Packages
 0.2.0 to 0.6.0 were built without a license file and are not rebuilt; they are not retroactively relabeled.
 
-**Copyright holder.** The only holder ever recorded is "ITECH Development Charities" (module manifest, kept). `NOTICE`
-uses it. The owner states that the work is theirs (authorization below), and the `itechdc` organization is controlled
-by the owner's account (`ADMIN`). Whether the legal holder is ITECH Development Charities or the owner personally is
-**not established** by repository evidence; nothing new is invented. If the owner names a different holder, `NOTICE`
-and the manifest `Copyright` change and nothing else does.
+**Copyright holder (corrected 2026-12-10, directive "B1 closure, v0.7.0 consolidation and Apache-2.0 licensing").**
+The first licensing commit (e13c660) named "ITECH Development Charities" as the holder of the whole toolkit. That was
+not supported by evidence and is withdrawn: `NOTICE` and the manifest now name "the M365.Provisioning contributors
+(see the Git history)" for the original source, which assigns copyright to no legal entity. The notice the source
+repository carries, "(c) ITECH Development Charities. All rights reserved." (its module manifest), is preserved for the
+ITECH-derived portions only. Whether their legal holder is ITECH Development Charities or the owner personally is
+**not established** (CONTROLLING_VALUE = NOT_ESTABLISHED); nothing is invented.
 
-**Coverage of the ITECH-derived source.** The adapted items (table below) are covered by the owner's authority on the
-same basis as the redistribution authorization: 6 of the 9 source files were committed only by the owner, the other 3
-by the organization's service account `svc-asoju` under the owner's direction (DISCOVERED, confidence HIGH). On that
-record, the Apache-2.0 grant covers them. The source repository `itechdc/m365-collaboration-automation` itself is not
+**Coverage of the ITECH-derived source.** The adapted items (table below) are redistributed under the owner's
+authorization quoted below: "I created the Itech Repo and it's work I did and I am giving the rights to redistribute."
+6 of the 9 source files were committed only by the owner, the other 3 by the organization's service account
+`svc-asoju` (DISCOVERED, confidence HIGH; that the owner controls `svc-asoju` is not confirmed). Because the legal
+holder and the control of `svc-asoju` both await the owner's explicit factual confirmation, the Apache-2.0 grant does
+**not** extend to these items yet: they are `LicenseRef-ITECH-Authorized-Redistribution`, no clean-room
+implementation is claimed, and packages that contain them are internal candidates until the confirmation is recorded.
+The first licensing commit (e13c660) stated the opposite; that statement is superseded here. The source repository `itechdc/m365-collaboration-automation` itself is not
 licensed by this decision.
 
 *History (superseded 2026-12-10, kept as recorded):* The source repository has no license file. This is a bounded finding (NOT_FOUND_IN_DECLARED_SCOPE): its root and
@@ -134,9 +141,10 @@ dependency is installed by whoever runs the toolkit, under that dependency's own
 
 1. **Ownership.** *Resolved by the owner authorization of 2026-12-10 (above)* for redistribution within this toolkit
    and its authorized integrations. Residual, not blocking: confirm that `svc-asoju` is operated by or for the owner
-   (three items), and that "ITECH Development Charities" (manifest copyright) and the `itechdc` organization are the
-   same holder. Apache-2.0 was applied on the owner's instruction with these two confirmations still open; the holder
-   named in `NOTICE` follows the answer.
+   (three items), and who legally holds the ITECH-derived material (ITECH Development Charities, the owner
+   personally, or another holder). **Open, blocking the Apache-2.0 grant for the ITECH-derived portions and public
+   distribution of packages that contain them.** The owner-original source is Apache-2.0 now; the derived portions
+   follow the answer.
 2. **AI-assisted authorship.** Most of this repository was written with an AI assistant at the owner's direction.
    The owner should confirm its position on owning and licensing that output under its own policy and jurisdiction.
 3. **Microsoft.Graph.Authentication terms.** Not an issue while it is not bundled. Review before ever bundling it.

@@ -12,9 +12,9 @@
     "toolVersion": { "type": "string" },
     "mode": { "enum": ["Validate", "Permissions", "Discover", "Plan", "Drift", "Export", "Apply", "Rollback"] },
     "status": {
-      "enum": ["Succeeded", "NoChanges", "WhatIf", "UnexpectedError", "InvalidConfiguration", "PreconditionFailed", "ChangesPending", "DriftDetected", "Blocked", "AuthorizationRequired", "PartiallyApplied", "Failed", "AppliedUnverified"]
+      "enum": ["Succeeded", "NoChanges", "WhatIf", "UnexpectedError", "InvalidConfiguration", "PreconditionFailed", "ChangesPending", "DriftDetected", "Blocked", "AuthorizationRequired", "PartiallyApplied", "Failed"]
     },
-    "exitCode": { "type": "integer", "minimum": 0, "maximum": 8 },
+    "exitCode": { "type": "integer", "minimum": 0, "maximum": 7 },
     "correlationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
     "startedUtc": { "type": "string" },
     "completedUtc": { "type": "string" },
@@ -29,7 +29,6 @@
     { "if": { "properties": { "status": { "enum": ["ChangesPending", "DriftDetected"] } } }, "then": { "properties": { "exitCode": { "const": 4 } } } },
     { "if": { "properties": { "status": { "const": "Blocked" } } }, "then": { "properties": { "exitCode": { "const": 5 } } } },
     { "if": { "properties": { "status": { "const": "AuthorizationRequired" } } }, "then": { "properties": { "exitCode": { "const": 6 } } } },
-    { "if": { "properties": { "status": { "enum": ["PartiallyApplied", "Failed"] } } }, "then": { "properties": { "exitCode": { "const": 7 } } } },
-    { "if": { "properties": { "status": { "const": "AppliedUnverified" } } }, "then": { "properties": { "exitCode": { "const": 8 } } } }
+    { "if": { "properties": { "status": { "enum": ["PartiallyApplied", "Failed"] } } }, "then": { "properties": { "exitCode": { "const": 7 } } } }
   ]
 }

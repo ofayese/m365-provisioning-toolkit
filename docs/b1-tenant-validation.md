@@ -1,4 +1,4 @@
-# Stage report — B1 controlled tenant validation, 0.2.0 to 0.6.0 (first live runs: partial)
+# Stage report - B1 controlled tenant validation, 0.2.0 to 0.6.0 (first live runs: partial)
 
 For the toolkit owner and the Akole integration owner. This is the one report for this stage, updated in place.
 Raw evidence from a tenant run goes under `evidence/` (ignored by Git); the run record format is described in §5.
@@ -40,7 +40,7 @@ information and no unauthorized third-party source. The repository is public, so
 ## 3. Material state delta (0.2.0, local, uncommitted until owner review)
 
 | # | Change | Why it matters |
-|---|---|---|
+| --- | --- | --- |
 | 1 | **Defect fixed.** Selected grants on libraries (lists) and folders (driveItems, including OneDrive folders) used the site body `grantedToIdentities`. Microsoft Graph documents `grantedToV2` for both. Each target now gets its documented body | This is the exact path for folder-scoped OneDrive access. A 0.1.0 apply could have failed, or behaved differently from the documentation, on its first real grant |
 | 2 | `Compare-M365ApplicationPermission` | Requested versus granted permission discovery (B1 item), with names resolved and per-user grants counted without user IDs |
 | 3 | `Get-M365SiteState -FolderPath` | Approved library folder discovery with grants (B1 item) |
@@ -53,7 +53,7 @@ information and no unauthorized third-party source. The repository is public, so
 **0.3.0 (this update, local; supersedes 0.2.0 as the integration candidate once committed and packaged):**
 
 | # | Change | Why it matters |
-|---|---|---|
+| --- | --- | --- |
 | 9 | **Post-grant verification.** After creating or raising a grant, the executor reads the permission back and compares the application and highest role. The result is recorded as `verification` in the journal. A mismatch, or a grant that cannot be found, fails the entry (`GrantVerificationFailed`), and the entry keeps its rollback | An accepted create does not by itself prove the intended grant exists. The live response carried the application in both `grantedToV2` and `grantedTo`, so the read-back accepts either |
 | 10 | **Revocation verification.** After a rollback deletes a grant, it must read 404, otherwise `RevocationNotVerified` | Rollback is part of the feature; a delete that leaves access in place is now visible |
 | 11 | **Pre-grant checks** (plan Warnings, no tenant read): the grantee declares no Selected permission covering the target level; consent of an unmanaged appId cannot be confirmed; list and folder grants break inheritance | The live pre-grant runtime probe (403 until the grant) shows a grant needs consent *and* assignment. The inheritance effect is now stated before approval |
@@ -65,7 +65,7 @@ information and no unauthorized third-party source. The repository is public, so
 **0.4.0 (local; 0.3.0 stays the Akole handoff package):**
 
 | # | Change | Why it matters |
-|---|---|---|
+| --- | --- | --- |
 | 16 | The validation record gains per-item `dispositions` (PASS, FAIL, BLOCKED, NOT CHECKED, UNSUPPORTED, INCONCLUSIVE) with reasons and `complete` (contract 1.3) | The run's outcome is decided by the toolkit, not by reading raw steps. A refused or missing inventory can no longer be read as an empty one |
 | 17 | Option B scope file completed with every verified value; the categories still without identifiers are `BLOCKED` in the run rather than skipped | A partial run is possible now, and its gaps are explicit |
 | 18 | One copy-ready local procedure `config/b1-run.ps1` (ignored): local checks, scope validation, one tenant-bound process-scoped sign-in requesting only `User.Read`, consent read from the token, the batch, sign-out in every case, zero-write verification, evidence manifest with SHA-256, sanitized summary | Implements runbook F as one batch; asks for no consent by construction |
@@ -74,7 +74,7 @@ information and no unauthorized third-party source. The repository is public, so
 **0.5.0 (local; contract 1.4, additive):**
 
 | # | Change | Why it matters |
-|---|---|---|
+| --- | --- | --- |
 | 20 | `-GrantedScope`: the runner takes the scopes actually in the access token and does not attempt any step the token cannot support (`Blocked`, `ScopeNotInToken`, no request sent). `Files.Read` counts only for the signed-in user's own OneDrive | A sign-in is never taken as proof of permission, and no OneDrive or site is read with `User.Read` alone |
 | 21 | `expectedIdentities` in the scope: application object IDs, site ID, approved library drive ID, OneDrive drive ID and folder item ID are compared with what is read (`ResourceIdentity` PASS / FAIL / INCONCLUSIVE / NOT CHECKED); a matched drive names its library | Proves the run reached the approved resources, and resolves the library display name from the approved drive identity without guessing it |
 | 22 | `pending[]` in the scope, `LibraryFolder: BLOCKED` for a site without folder paths, and `validationComplete` | One missing identifier is BLOCKED on its own and stops nothing else; a partial run can no longer be presented as complete |
@@ -83,21 +83,21 @@ information and no unauthorized third-party source. The repository is public, so
 **0.6.0 (contract 1.5, additive; committed at `6f8af0d`, then audited before packaging):**
 
 | # | Change | Why it matters |
-|---|---|---|
+| --- | --- | --- |
 | 24 | One endpoint-level read map (`Get-M365ReadCapability`) for preflight, runner and record; permission classification by operation segment | Preflight and execution can no longer disagree; undocumented permissions are no longer accepted |
 | 25 | Partial export and `Partial` plan; apply refuses it (`PartialCoverage`); drive-derived site identity; `coverage` record; OneDrive drive read once | The live run's BLOCKED export and plan become a declared partial result instead of nothing |
 | 26 | **Audit fix.** Both entry scripts run under `Set-StrictMode -Version Latest`. The runner normalizes the scope once (every optional property gets an explicit default), enumerates empty lists safely, reads a partial export by key, and always writes its record | Under a StrictMode caller, 16 of 78 script scenarios exited 1 (`UnexpectedError`) and a partial export was recorded as FAIL. This is the same failure class as the LiZ helper's StrictMode `Count` exception |
 | 27 | **Audit addition.** `verificationSummary` and a `VerificationInconclusive` reason in apply and rollback journals | An accepted but unconfirmed grant was visible only inside its entry; exit 0 alone could be read as verified, the same class as the LiZ helper's false `APPLIED` verdict |
 | 28 | The record's `capability[]` applies the own-OneDrive rule used by preflight and the steps | Keeps "preflight agrees with the run" true when the token holds `Files.Read` only |
 
-## 4. Tenant and administrative identity — DECIDED: Option B (owner, 2026-12-08)
+## 4. Tenant and administrative identity - DECIDED: Option B (owner, 2026-12-08)
 
 **Owner decision (recorded, active):** restricted read-only validation against the identified operational tenant
 and explicitly approved resources. No new consent and no tenant mutation is authorized. This is not a disposable
 test environment; nothing in §6 may run there.
 
 | Option | Tenant | Fit | Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | A | A dedicated test tenant | Read-only B1 and all of §6 (mutations) | Not chosen for B1. Still the only allowed home for §6; no tenant identified (`NOT_ESTABLISHED`) |
 | **B** | The operational tenant, **read-only**, limited to the approved resources in `config/b1-scope.json` | B1 discovery only; never §6 | **Chosen** |
 
@@ -106,7 +106,7 @@ schema. Values are kept out of this report. From the owner's directives and Akol
 three application registrations with their registration object IDs, one of which serves two responsibilities (LiZ API
 and LiZ SharePoint Sync share one registration under Option 3; there is no fourth registration, and the identity row
 names both responsibilities); the LiZ site URL with its composite site ID; the approved library by its canonical drive
-ID only, with the exact eight-folder allowlist 01–08 relative to the library root (Archives excluded); the
+ID only, with the exact eight-folder allowlist 01-08 relative to the library root (Archives excluded); the
 administrative account's OneDrive with its drive ID, the LiZ Enterprise Knowledge folder with its item ID and four
 subfolders by path. The library display name is not in the file: the run reads it with one GET on the drive ID.
 Offline checks (TESTED, decoding only): the OneDrive drive ID decodes to exactly the supplied personal-site, web and
@@ -126,7 +126,7 @@ access to the approved site to see its libraries; application grants on sites st
 ### 5.1 Permissions (delegated, read-only)
 
 | Scope | Used for | Admin consent required (Microsoft Learn) | Requested by default |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `User.Read` | Sign-in; organization record for binding | No | **Only this one** |
 | `Application.Read.All` | Applications, service principals, app role assignments | Yes (directory read) | No: used only if already in the token |
 | `Directory.Read.All` (or `DelegatedPermissionGrant.Read.All`) | Delegated grants (`oauth2PermissionGrants`); permission names | Yes | No: used only if already in the token |
@@ -169,7 +169,7 @@ runbooks already designate; no new workspace root was created.
 ### 5.3 What can create or modify anything
 
 | Operation | Effect on the tenant |
-|---|---|
+| --- | --- |
 | `Invoke-M365ReadOnlyValidation.ps1`, `-Mode Discover`, `Export`, `Plan` | None. GET only; the transport refuses other methods, and the run proves it (`requestAudit.writesSent = 0`, `writesRefused = 0`) |
 | `Connect-MgGraph` accepting a consent prompt | **Creates a delegated permission grant.** Not authorized: cancel |
 | First-ever sign-in with Microsoft Graph Command Line Tools | May register that Microsoft client's service principal in the tenant (DISCOVERED, not verified). Step 0 checks it |
@@ -182,7 +182,7 @@ The plan in `plan.json` lists what an apply *would* do. For an adopted applicati
 ### 5.4 Coverage of the authorized B1 items
 
 | B1 item | Step in the run | Output |
-|---|---|---|
+| --- | --- | --- |
 | Tenant discovery | binding + session | `tenantBinding`, `session` |
 | Existing application discovery | `ApplicationState` | registration, redirect URIs, credential metadata |
 | Service principal discovery | `ApplicationState` | `servicePrincipal`, app role assignments, delegated grants |
@@ -215,7 +215,7 @@ read `validationComplete`, which is true only with exit 0 and no `FAIL`, `BLOCKE
 evidence holds two separate runs of the same procedure and scope. Neither is merged into the other:
 
 | Run (evidence folder) | Source | Started → completed (UTC) | Exit | Requests | Disposition rows | Manifest checksums |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | `b1-20261209-142624` | `4fcff26`, 0.5.0, Graph auth 2.41.2 | 14:27:41 → 14:27:58 | 7 `PartiallyCompleted` | 63 GET, 0 writes sent or refused, not truncated | 49 | `requests.json`, `validation.json` match |
 | `b1-20261209-143527` | `4fcff26`, 0.5.0, Graph auth 2.41.2 | 14:36:19 → 14:36:35 | 7 `PartiallyCompleted` | 63 GET, 0 writes sent or refused, not truncated | 49 | `requests.json`, `validation.json` match |
 
@@ -229,7 +229,7 @@ B1 validation, and the toolkit is not live mutation-tested. Raw evidence stays o
 identifiers, URLs, sharing links or credentials.
 
 | Evidence check | Result | State |
-|---|---|---|
+| --- | --- | --- |
 | Run provenance | Commit `4fcff26`, toolkit 0.5.0, Microsoft.Graph.Authentication 2.41.2, exit 7 `PartiallyCompleted`, `validationComplete: false` | REVIEWED |
 | Checksums | `requests.json` and `validation.json` match their SHA-256 in `evidence-manifest.json`. `sanitized-summary.json` was not in the manifest because it was written after it; fixed in the procedure (§11) | VERIFIED (by recomputation) |
 | Request audit against the outcomes | 63 GET, 0 other methods, 0 writes sent, 0 refused, not truncated. `requests.json` has 63 entries and the audit total is 63. Breakdown: organization 2, applications 6, service principals 11, app role assignments 6, delegated grants 6, drive by ID 1, OneDrive drive 5, folder items 13, folder permissions 13. Each count matches the steps that ran (3 application and 3 comparison steps; 1 library drive with 8 folders; 5 OneDrive folders) | VERIFIED |
@@ -245,13 +245,13 @@ ConfigurationExport 1, ChangePlan 1, ResourceIdentity 7, SynchronizationValidati
 1, NoRemoteMutation 1.
 
 | Capability | Live result | State |
-|---|---|---|
+| --- | --- | --- |
 | Tenant binding (tenant identity, session tenant, verified domain) | 3 PASS | VERIFIED (live) |
 | Application discovery | 3 PASS (shared registration shown with both responsibilities) | VERIFIED (live) |
 | Requested versus granted permissions | 3 PASS | VERIFIED (live) |
 | Application registration object IDs | 3 PASS (match the approved values) | VERIFIED (live) |
 | Approved library read by its canonical drive ID | PASS; display name "Documents" (now recorded as `expectedName` in the local scope; the drive ID stays the identity) | VERIFIED (live) |
-| Library folders 01–08 and their permission listings | 8 + 8 PASS (caller-dependent, `complete: false`) | VERIFIED (live) |
+| Library folders 01-08 and their permission listings | 8 + 8 PASS (caller-dependent, `complete: false`) | VERIFIED (live) |
 | OneDrive folder and 4 subfolders, with permission listings | 5 + 5 PASS (caller-dependent) | VERIFIED (live) |
 | OneDrive drive ID and folder item ID | 2 PASS | VERIFIED (live) |
 | Read-only enforcement (`NoRemoteMutation`) | PASS: 0 writes | VERIFIED (live) |
@@ -277,7 +277,7 @@ tables, delegated work or school). Preflight, runner gating and the record's `ca
 test runs the live-shaped token through both and requires the same decision for every gated step.
 
 | Operation | Endpoints: accepted delegated permissions |
-|---|---|
+| --- | --- |
 | Tenant binding | organization: `User.Read`, `Organization.Read.All`, `Directory.Read.All`, `Organization.ReadWrite.All`, `Directory.ReadWrite.All` |
 | Applications, comparison | applications, servicePrincipals, appRoleAssignments: `Application.Read.All`, `Application.ReadWrite.All`, `Directory.Read.All`, `Directory.ReadWrite.All`. oauth2PermissionGrants: `Directory.Read.All`, `DelegatedPermissionGrant.ReadWrite.All`, `Directory.ReadWrite.All` |
 | Site state | site get and list lists: `Sites.Read.All`, `Sites.ReadWrite.All`. Columns: those two plus `Sites.Manage.All`, `Sites.FullControl.All`. Library drive: as drive get |
@@ -324,7 +324,7 @@ is not requested. Full site configuration discovery stays a documented limitatio
 reported separately and is never presented as site metadata, library inventory or column discovery.
 
 | Option for site configuration | Permission | Operations it unlocks | Scope and security | New consent |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Keep as a documented limitation (recommended until a site-configuration need is concrete) | none | none | none | no |
 | Add `Sites.Read.All` to the sign-in | `Sites.Read.All` (delegated) | site get, list lists, columns: `SiteState`, site export | Read of every site the signed-in user can access; no write | Yes, if not already consented: an admin consent decision. Not requested |
 | `Sites.Selected` (delegated) on the one site | `Sites.Selected` plus a per-site grant | the same, for that site only | Narrowest, but needs a grant written to the site: a tenant change | Yes, and a mutation. Not proposed |
@@ -337,11 +337,11 @@ Run by the owner with `config/b1-run.ps1`, same sign-in, no new consent. Analyze
 evidence directory; no identifier, URL or folder name is reproduced here.
 
 | Run | Source, tool, Graph module | Exit | Requests | Rows | Manifest |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `b1-20261210-152654` | `61eab88`, 0.6.0, Graph auth 2.41.2 | 7 `PartiallyCompleted`, `validationComplete: false` | 89 GET, 0 writes sent or refused, not truncated; 1 preflight GET outside the toolkit | 53: PASS 48, FAIL 0, BLOCKED 3, NOT CHECKED 0, UNSUPPORTED 2, INCONCLUSIVE 0 | all 5 files, including `sanitized-summary.json`, match their SHA-256 |
 
 | # | Result | State |
-|---|---|---|
+| --- | --- | --- |
 | A1 | `preflightMatchesRun: true` | VERIFIED |
 | A2 | 1 OneDrive drive GET (was 5) | VERIFIED |
 | A3 | 3 ApplicationState and 3 PermissionComparison PASS; 8 identity comparisons PASS | VERIFIED |
@@ -354,7 +354,13 @@ evidence directory; no identifier, URL or folder name is reproduced here.
 | A10 | `validationComplete: false`, exit 7 | VERIFIED |
 | A11 | Manifest lists `sanitized-summary.json`; hash matches on recomputation | VERIFIED |
 | A12 | 0 writes; request paths fall in the approved categories (organization, the 3 applications and their service principals, role assignments and grants, the approved library drive, the owner's OneDrive, allowlisted folder paths) | VERIFIED (counts); REVIEWED (path categories) |
-| A13 | "Signed out." is console output, not in the evidence files. The owner reported "Administrative sign-out completed" (directive "v0.6.0 follow-up live B1 validation completed", 2026-12-10) | REVIEWED (owner statement; not in evidence) |
+| A13 | The owner supplied the run's console output, which ends "== Signed out." (directive "B1 closure, v0.7.0 consolidation and Apache-2.0 licensing", 2026-12-10). Console output, not one of the evidence files | PASS (owner-supplied console evidence) |
+
+**Checks: 13/13 PASS** (A1-A12 verified from the evidence files, A13 from the owner-supplied console output).
+Validation result, kept distinct from the checks: 48 PASS, 0 FAIL, 3 BLOCKED, 0 NOT CHECKED, 2 UNSUPPORTED,
+0 INCONCLUSIVE (53 rows), 89 GET requests, 0 mutations. The 3 tag proposals in the partial plan (the three LiZ
+applications) are not applied: those applications stay externally managed, and 0.7.0 would record them as
+`ExternallyManaged` and propose no tag (integration contract §4b).
 
 **Export and plan checked offline (2026-12-10, from the evidence files only).** `export.json` is valid against the
 configuration schema 1.0. Its `configurationDigest`, recomputed by importing `export.json`, equals the plan's. The plan
@@ -388,6 +394,8 @@ The three applications belong to Akole's LiZ integration; tagging them would nee
 **Disposition: `B1_FOLLOWUP_PARTIAL_READ_ONLY_VERIFIED`** (owner directive, 2026-12-10; supersedes the interim label
 `B1_FOLLOWUP_ACCEPTED_PARTIAL`). 0.6.0 is live-validated for read-only discovery within the approved
 scope, with site configuration a documented limitation (no `Sites.Read.All`). Not complete B1, not mutation testing.
+**B1 is closed** (owner directive, 2026-12-10): no identical B1 run is scheduled and no broader permission (such as
+`Sites.Read.All`) is requested.
 
 ## 6. Live mutation test proposal (non-operational tenant; prepared, not approved, not run)
 
@@ -400,16 +408,16 @@ site, library, permission and credential are excluded from every step. No such t
 for T5 only, and SharePoint Administrator; one test user with a provisioned OneDrive; the B1 read-only run passing
 first.
 
-**Matrix (reconciled 2026-12-09).** The documented matrix has 16 rows. T1–T15 change tenant state: T1–T14 are the
+**Matrix (reconciled 2026-12-09).** The documented matrix has 16 rows. T1-T15 change tenant state: T1-T14 are the
 provisioning, grant, idempotence, revocation and rollback cases, and T15 is partial-failure recovery. T16 sends no
 write: it compares one folder's caller-visible `permissionSummary` between the operator and the consumer's runtime
-probe, and it needs T11's grant to exist. Earlier text that said "T1–T14" predates T15 and T16; the matrix below is
+probe, and it needs T11's grant to exist. Earlier text that said "T1-T14" predates T15 and T16; the matrix below is
 the one to approve. It may never run in the Option B (operational) tenant.
 
 **Prerequisites before any approval request (all `NOT_ESTABLISHED`):**
 
 | # | Prerequisite | Evidence required |
-|---|---|---|
+| --- | --- | --- |
 | P1 | A non-operational tenant, named by the owner, holding no LiZ or production data | Tenant ID, verified domain, owner statement that it is disposable |
 | P2 | An operator account there with Cloud Application Administrator and SharePoint Administrator, plus Privileged Role Administrator for T5 only | Role assignments read back before T1 |
 | P3 | One test user with a provisioned OneDrive (T11 OneDrive folder grant, T16) | OneDrive drive read by the operator |
@@ -425,7 +433,7 @@ is identifiable and nothing else can match. The configuration file and every pla
 `Plan` (`NoChanges`). The final steps roll everything back from the journals and check revocation.
 
 | # | Case | Configuration change | Expected plan actions (tier) | Switches |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | T1 | New disposable application | `applications[]` with `CreateIfMissing`, no permissions | `CreateApplication`, `CreateServicePrincipal` (IdentityCreate) | `-Apply` |
 | T2 | Existing application adoption | An application created by hand in the portal (`…-adopt`), exported with `Export` | `UpdateApplication` (tag only) | `-Apply` |
 | T3 | Approved application modification | Add a redirect URI to T1 | `UpdateApplication` (IdentityModify) | `-Apply` |
@@ -437,11 +445,11 @@ is identifiable and nothing else can match. The configuration file and every pla
 | T9 | Nested folders | `Inbound/Unprocessed/2026` | three `CreateFolder` actions in depth order, `conflictBehavior=fail` | `-Apply` |
 | T10 | Metadata and columns | text, choice, dateTime, boolean, number columns | `CreateColumn` ×5; a later type change is reported as Drift and never applied | `-Apply` |
 | T11 | Selected-resource grants | site `read`; library `write`; library folder `read`; OneDrive folder `read`, all for T1 | `CreateApplicationGrant` ×4 (PermissionGrant) with journal `verification = Verified` for each; checks the body shapes and the read-back against a real tenant; plan shows the inheritance Warnings | `-AllowPermissionGrant` |
-| T12 | Idempotent reruns | rerun every plan after its apply | `NoChanges`, and apply with that digest sends no write | — |
+| T12 | Idempotent reruns | rerun every plan after its apply | `NoChanges`, and apply with that digest sends no write | - |
 | T13 | Permission revocation | rollback of T11, then T5 | `DELETE` permissions with journal `RevocationReadBack = Verified`; `DELETE` app role assignments and grants (Destructive) | rollback `-AllowDestructive` |
 | T14 | Journaled rollback of everything | rollback T10 → T1 in reverse order | deletes per journal; `manual[]` steps; folders that have gained content are `Blocked` | `-AllowDestructive` |
 | T15 | Partial-failure recovery | Remove the operator's site access before an apply that grants then creates a library | `PartiallyApplied`; the old digest is refused as `StalePlan`; a fresh plan holds only the remaining actions; after access is restored, its apply completes | `-AllowPermissionGrant` |
-| T16 | Caller-dependent visibility | Read one folder's `permissionSummary` as the operator and through the runtime identity's probe | Counts compared and recorded; a difference is a finding, not a failure (contract §11) | — |
+| T16 | Caller-dependent visibility | Read one folder's `permissionSummary` as the operator and through the runtime identity's probe | Counts compared and recorded; a difference is a finding, not a failure (contract §11) | - |
 
 Extra negative cases in the same tenant: stale digest (change the configuration after planning → exit 6
 `StalePlan`); missing tier switch (exit 6); wrong tenant ID (exit 3); a non-empty folder at rollback (Blocked). Stop
@@ -449,12 +457,12 @@ conditions: any unexpected action in a plan, any write outside the listed URIs, 
 expected negative case. Evidence per step: plan, approval record, journal, drift output, request audit. This plan
 needs its own explicit approval before T1.
 
-**Rollback and exit.** Each apply's journal is the rollback source; T13–T14 must finish with revocation `Verified`
+**Rollback and exit.** Each apply's journal is the rollback source; T13-T14 must finish with revocation `Verified`
 for every grant. If a stop condition fires, run the rollback plan for what was applied, record the state, and stop.
 Resources a rollback cannot remove (`manual[]`, a folder with content) are listed for manual cleanup by name.
 
 **Evidence package per step.** Configuration digest, plan and its digest, the approval record, journal (with
-`verification`), drift output, request audit, and for T15–T16 the recovery and visibility comparisons. Only
+`verification`), drift output, request audit, and for T15-T16 the recovery and visibility comparisons. Only
 sanitized results are reported outside the machine.
 
 ## 7. OneDrive Selected-resource compatibility (the toolkit executed nothing)
@@ -467,7 +475,7 @@ identifier is reproduced here. The agent has not seen the raw evidence, so these
 the integration owner, not toolkit results.
 
 | Item | Supplied result |
-|---|---|
+| --- | --- |
 | Request | Graph v1.0 `POST /drives/{redacted}/items/{redacted}/permissions` with body `{"roles":["read"],"grantedToV2":{"application":{"id":"<redacted>"}}}`. Accepted |
 | Creation response | Contained `id`, `roles: ["read"]`, `grantedToV2.application.id` and `grantedTo.application.id`. **The HTTP status of the creation response was not recorded** |
 | Runtime before the grant | App-only (client credentials); token roles `Files.SelectedOperations.Selected` only; no tenant-wide roles; probe 403 |
@@ -495,7 +503,7 @@ identified; no grant exists. **Akole owns that grant; this toolkit did not execu
 Reviewed from Microsoft Learn (REVIEWED, 2026-12-08). The body row is now also live-demonstrated for a manual request (§7.1):
 
 | Question | Answer | Source |
-|---|---|---|
+| --- | --- | --- |
 | Endpoint | `POST https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{item-id}/permissions` (also `/users/{id}/drive/items/{id}/permissions`) | driveitem-post-permissions |
 | Body | `{ "roles": ["read"] or ["write"], "grantedToV2": { "application": { "id": "<client appId>" } } }` | driveitem-post-permissions, example 1 |
 | For OneDrive and SharePoint | This method creates **application** permissions only. User sharing uses `invite` | same page, restriction 1 |
@@ -507,6 +515,7 @@ Reviewed from Microsoft Learn (REVIEWED, 2026-12-08). The body row is now also l
 | Documentation conflict, preserved | The driveItem page lists `Files.ReadWrite.All` as the least-privileged permission for creating permissions; the Selected overview requires `Sites.FullControl.All` (or Selected plus FullControl/Owner) for application grants on files. The toolkit follows the stricter overview. T11 settles it in a test tenant | both pages |
 
 General-purpose configuration for any future application (nothing LiZ-specific in the toolkit):
+
 ```json
 "oneDrive": [ {
   "key": "<owner>-drive",
@@ -516,6 +525,7 @@ General-purpose configuration for any future application (nothing LiZ-specific i
                  "applicationGrants": [ { "appId": "<client appId>", "displayName": "<client name>", "roles": ["write"] } ] } ]
 } ]
 ```
+
 Plan it, review the single `CreateApplicationGrant` action (tier `PermissionGrant`, body as above), and apply with
 `-Apply -AllowPermissionGrant -PlanDigest <digest>`. Rollback is the journaled `DELETE` of that one permission.
 **Akole's request already uses `grantedToV2` on the driveItem endpoint (§7.1).** The toolkit's 0.1.0 shape
@@ -524,6 +534,7 @@ Plan it, review the single `CreateApplicationGrant` action (tier `PermissionGran
 ## 8. Provenance and licensing (B2)
 
 See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licensing options). Summary:
+
 - Original: `m365-collaboration-automation` at `1b1bca4` (verified unchanged). Directly reused: 2 files. Adapted: 5
   items. Everything else was developed independently in this repository. No third-party code is copied in.
 - Dependencies (PowerShell, `Microsoft.Graph.Authentication`, Pester, PSScriptAnalyzer) are **not bundled**, so they
@@ -531,7 +542,7 @@ See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licen
   declares the Microsoft Developer Services Agreement, not an open-source license. Review it before ever bundling.
 - The absence of a license in the source is not permission. No license was selected. The plan was to keep both
   repositories unpublished until the owner confirmed ownership (itechdc = ITECH Development Charities; contributor
-  rights; the owner's position on AI-assisted authorship) and chose among options A–D. *Superseded fact
+  rights; the owner's position on AI-assisted authorship) and chose among options A-D. *Superseded fact
   (2026-12-09):* this repository is already public (§9), including the items adapted from
   `itechdc/m365-collaboration-automation`. Publication is not a license, and it does not settle the right to
   distribute ITECH Development Charities material (`NOT_ESTABLISHED`). B2 remains open.
@@ -547,7 +558,7 @@ See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licen
 statement in this repository).**
 
 | Property | Observed | State |
-|---|---|---|
+| --- | --- | --- |
 | Remote | `origin` = `https://github.com/ofayese/m365-provisioning-toolkit.git` (fetch and push) | VERIFIED |
 | Ownership | User account `ofayese`; the signed-in GitHub CLI account is `ofayese` with `ADMIN` permission; only collaborator `ofayese` | VERIFIED |
 | Visibility | **PUBLIC** (`isPrivate: false`) | VERIFIED |
@@ -584,7 +595,7 @@ remote HEAD equals local HEAD after that.
 - **Remote:** a new **private** repository under the owner's organization account, for example
   `itechdc/m365-provisioning-toolkit`. Branch protection on `main` (pull requests, required CI: both Pester jobs and
   the analyzer). `feature/foundation` arrives as the first pull request. No public visibility until B2 is closed.
-- **Versions:** SemVer, `0.x` until T1–T16 pass in a non-operational tenant. `0.2.0` is this candidate; `1.0.0` means the
+- **Versions:** SemVer, `0.x` until T1-T16 pass in a non-operational tenant. `0.2.0` is this candidate; `1.0.0` means the
   contract is stable and tenant-verified. Contract and schema versions move independently (`CHANGELOG.md`).
 - **Release identity:** annotated (preferably signed) tag `v<version>` on the reviewed commit. The release artifact is
   the zip from `Build-M365ProvisioningPackage.ps1`, built from a clean tree, identified by its SHA-256 and attached to
@@ -596,16 +607,16 @@ remote HEAD equals local HEAD after that.
 **Package inventory (corrected 2026-12-09).**
 
 | Package | Contract | Where | Akole status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 0.3.0 (`11b6e0d`, SHA-256 `18682bb6…e516`) | 1.2 | Agbara `artifacts\`; installed on Akole | **Active integration** |
 | 0.4.0 (`8972998`, SHA-256 `8bcf1d4b…3f`) | 1.3 | Agbara `artifacts\`; the owner transferred it to Akole `C:\src\M365.Provisioning-0.4.0.zip`, staged at `C:\src\liz-installer\vendor\m365-provisioning\0.4.0\` | **Transferred, verified and staged; not active.** Akole verified independently: 87,628 bytes, the SHA-256 below, manifest 32/32, source `8972998…`, `SourceClean=true`, contract 1.3, module import, consumer disposition tests. No further transfer is requested |
-| 0.5.0 | 1.4 | not packaged | — |
+| 0.5.0 | 1.4 | not packaged | - |
 | 0.6.0 (`a73e9fb`, SHA-256 `f96bd525…5700`) | 1.5 | Agbara `artifacts\` only (record below) | **Not transferred**; Akole is not asked to upgrade |
 
 **Package record, 0.6.0 (built on Agbara 2026-12-10; retained there, not transferred).**
 
 | Field | Value |
-|---|---|
+| --- | --- |
 | Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.6.0.zip` (ignored by Git), with `M365.Provisioning-0.6.0.zip.sha256` |
 | Size | 106,601 bytes |
 | SHA-256 | `f96bd52564355131b0af53132da83172f0ea488e6b572d3ed86f1e715d605700` |
@@ -624,7 +635,7 @@ schemas at HEAD are the packaged bytes.
 **Package record, 0.4.0 (built on Agbara; transferred by the owner and verified by Akole).**
 
 | Field | Value |
-|---|---|
+| --- | --- |
 | Path | `D:\src\Projects\m365-provisioning-toolkit\artifacts\M365.Provisioning-0.4.0.zip` (ignored by Git) |
 | Size | 87,628 bytes |
 | SHA-256 | `8bcf1d4b7be11f9aea59599e4e4980c8075ea053f1916b9bf3cecedc4f0ffb3f` |
@@ -645,7 +656,7 @@ configuration.
 ## 11. Tests and gates (this working tree)
 
 | Check | Result | Evidence state |
-|---|---|---|
+| --- | --- | --- |
 | Pester 5.7.1, full suite | 129/129 passed (0.2.0: 109; 0.3.0: 121; 0.4.0: 124; 0.5.0: 5 new runner tests) | TESTED |
 | Pester 6.2.0, full suite | 129/129 passed | TESTED |
 | Token gating (0.5.0) | Steps the token cannot support send no request (0 calls to applications, service principals, grants or sites); `User.Read` alone reads no OneDrive; `Files.Read` accepted only for the signed-in account's own OneDrive | TESTED |
@@ -727,7 +738,7 @@ configuration.
   criteria:
 
 | # | Criterion | Expected evidence |
-|---|---|---|
+| --- | --- | --- |
 | A1 | Preflight and execution agree | `sanitized-summary.json` `preflightMatchesRun: true`; record `capability[]` equals preflight |
 | A2 | OneDrive drive resolved once | 1 `v1.0/users/<owner>/drive` GET in `requests.json` (was 5) |
 | A3 | Applications still discovered and compared | 3 ApplicationState and 3 PermissionComparison PASS; 3 registration object IDs PASS |
@@ -744,7 +755,7 @@ configuration.
 
   The request count is expected to drop by 4 (one OneDrive drive GET instead of 5) and to rise by the export and
   plan reads for applications; no exact total is required, and differences are explained from `requests.json`. §6
-  needs a non-operational tenant (P1–P7) and its own approval. A dedicated validation identity is an optional future
+  needs a non-operational tenant (P1-P7) and its own approval. A dedicated validation identity is an optional future
   decision.
 
 - **State: B1_FOLLOWUP_READY (2026-12-10).** Clean tree, scope valid against the schema, toolkit 0.6.0, PowerShell
@@ -752,7 +763,8 @@ configuration.
   signs in personally and cancels any consent prompt:
   `pwsh -NoProfile -File D:\src\Projects\m365-provisioning-toolkit\config\b1-run.ps1`
 - **Update (2026-12-10): State B1_FOLLOWUP_PARTIAL_READ_ONLY_VERIFIED.** The owner ran it (`b1-20261210-152654`,
-  §5.7). A1–A12 are verified from the evidence; A13 rests on the owner's statement. Not complete B1, and the toolkit
+  §5.7). 13/13 checks PASS: A1–A12 from the evidence, A13 from the owner-supplied console output ("== Signed out.").
+  B1 is closed. Not complete B1, and the toolkit
   is not live mutation-tested. No identical re-run is scheduled to reach COMPLETE; site configuration stays a
   documented limitation (no `Sites.Read.All`). The 0.7.0 safety work (module StrictMode, exit 8 for unconfirmed
   writes, contract 2.0) was done after this run and merged into this branch afterwards; it is TESTED offline, not

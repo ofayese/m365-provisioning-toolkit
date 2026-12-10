@@ -28,11 +28,12 @@ Describe 'Brownfield adoption' {
         Get-TkWriteCall | Should -BeNullOrEmpty
     }
 
-    It 'adopts additively: tags the application, consents, grants and adds the library' {
+    It 'adopts additively: tags the application (Adoption tier), consents, grants and adds the library' {
         Add-TkBrownfieldRouteSet
         $plan = New-M365ProvisioningPlan -Path $script:configPath
-        @($plan.actions.operation) | Should -Be @('UpdateApplication', 'GrantApplicationPermission', 'CreateApplicationGrant', 'CreateLibrary')
+        @($plan.actions.operation) | Should -Be @('AdoptApplication', 'GrantApplicationPermission', 'CreateApplicationGrant', 'CreateLibrary')
         $update = $plan.actions[0]
+        $update.tier | Should -Be 'Adoption'
         $update.method | Should -Be 'PATCH'
         @($update.body.Keys) | Should -Be @('tags')
         $update.body.tags | Should -Be @('m365prov:key:existing-reporting-app')
@@ -127,7 +128,7 @@ Describe 'Recovery after a partial apply' {
             Add-TkGrantStoreRouteSet
             Add-TkRoute -Method POST -Pattern '^v1\.0/sites/site-fin/lists$' -Response @{ id = 'list-qr' }
         }
-        $script:applyArgs = @{ Path = $script:configPath; Apply = $true; AllowAdminConsent = $true; AllowPermissionGrant = $true; Confirm = $false }
+        $script:applyArgs = @{ Path = $script:configPath; Apply = $true; AllowAdminConsent = $true; AllowPermissionGrant = $true; AllowAdoption = $true; Confirm = $false }
     }
 
     It 'stops at the failed grant, then a fresh plan proposes only the work that is left and completes it' {
@@ -138,7 +139,7 @@ Describe 'Recovery after a partial apply' {
         $partial = Invoke-M365ProvisioningPlan @script:applyArgs -ExpectedPlanDigest $first.digest
         $partial.status | Should -Be 'PartiallyApplied'
         @($partial.entries | ForEach-Object { "$($_.operation)=$($_.status)" }) | Should -Be @(
-            'UpdateApplication=Succeeded', 'GrantApplicationPermission=Succeeded', 'CreateApplicationGrant=Failed', 'CreateLibrary=NotRun')
+            'AdoptApplication=Succeeded', 'GrantApplicationPermission=Succeeded', 'CreateApplicationGrant=Failed', 'CreateLibrary=NotRun')
 
         # The tenant now holds what the succeeded actions created; nothing else.
         Reset-TkGraph
@@ -165,6 +166,7 @@ Describe 'Recovery after a partial apply' {
         Add-TkBrownfieldRouteSet -Tagged -Consented
         Add-TkAdoptionWriteRouteSet
         $plan = New-M365ProvisioningPlan -Path $script:configPath
+        @($plan.actions.operation) | Should -Not -Contain 'AdoptApplication'
         @($plan.actions.operation) | Should -Not -Contain 'UpdateApplication'
         @($plan.actions.operation) | Should -Not -Contain 'GrantApplicationPermission'
     }

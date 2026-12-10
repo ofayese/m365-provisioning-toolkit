@@ -141,12 +141,12 @@ function New-M365TkApplicationPlan {
     $actions = [Collections.Generic.List[object]]::new()
     $findings = [Collections.Generic.List[object]]::new()
     $known = @{}
-    $result = @{ Actions = $actions; Findings = $findings; Known = $known }
+    $result = @{ Actions = $actions; Findings = $findings; Known = $known; Ownership = (New-M365TkOwnership -ResourceKey $label -Ownership Unknown -Basis 'The application was not located.') }
 
-    # 1. Locate. Never adopt by display name alone.
+    # 1. Locate. Never adopt by display name alone.  (0.7.0) ExternallyManaged is located by appId, like AdoptExisting.
     $snapshot = $null
     try {
-        if ($App.adoption -eq 'AdoptExisting') {
+        if ($App.adoption -in 'AdoptExisting', 'ExternallyManaged') {
             $snapshot = Get-M365TkApplicationSnapshot -AppId $App.appId -CredentialWarningDays $CredentialWarningDays
             if (-not $snapshot) {
                 $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "No application with appId $($App.appId) exists in the tenant." -Resolution 'Correct appId, or use adoption CreateIfMissing.'))
@@ -213,6 +213,7 @@ function New-M365TkApplicationPlan {
         if ($App.publicClientRedirectUris) { $body.publicClient = [ordered]@{ redirectUris = @($App.publicClientRedirectUris | Sort-Object) } }
         if ($App.webRedirectUris) { $body.web = [ordered]@{ redirectUris = @($App.webRedirectUris | Sort-Object) } }
         $actions.Add((New-M365TkAction -ResourceKey $label -Operation CreateApplication -Tier IdentityCreate -Description "Create application registration '$($App.displayName)'." -Method POST -Uri 'v1.0/applications' -Body $body -Produces $appRef -Rollback @{ method = 'DELETE'; uri = 'v1.0/applications/{result.id}' }))
+        $result.Ownership = New-M365TkOwnership -ResourceKey $label -Ownership ToolkitCreated -Basis 'Created by this plan (CreateIfMissing), with the management tag.'
         $actions.Add((New-M365TkAction -ResourceKey $label -Operation CreateServicePrincipal -Tier IdentityCreate -Description "Create the service principal for '$($App.displayName)'." -Method POST -Uri 'v1.0/servicePrincipals' -Body ([ordered]@{ appId = "{{app|$key|appId}}" }) -Produces $spRef -Rollback @{ method = 'DELETE'; uri = 'v1.0/servicePrincipals/{result.id}' }))
     }
     else {
@@ -238,9 +239,20 @@ function New-M365TkApplicationPlan {
                 $previous[$uriSet.Property] = [ordered]@{ redirectUris = @($uriSet.Current) }
             }
         }
-        if ($tag -notin $current.tags) {
-            $patch.tags = @(@($current.tags) + $tag | Sort-Object -Unique)
-            $previous.tags = @($current.tags)
+        # (0.7.0) The management tag is never part of an ordinary update. Only an explicit adoption (AdoptExisting)
+        # proposes it, as its own AdoptApplication action that the apply runs only with -AllowAdoption.
+        $adoptAction = $null
+        $tagged = $tag -in $current.tags
+        if (-not $tagged -and $App.adoption -eq 'AdoptExisting') {
+            $adoptAction = New-M365TkAction -ResourceKey $label -Operation AdoptApplication -Tier Adoption -Description "Adopt application '$($current.displayName)': add the management tag $tag." -Method PATCH -Uri "v1.0/applications/$($current.id)" -Body ([ordered]@{ tags = @(@($current.tags) + $tag | Sort-Object -Unique) }) -Previous ([ordered]@{ tags = @($current.tags) }) -Rollback @{ method = 'PATCH'; uri = "v1.0/applications/$($current.id)"; body = [ordered]@{ tags = @($current.tags) } }
+        }
+        elseif (-not $tagged -and $App.adoption -eq 'ExternallyManaged') {
+            $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "Application '$($current.displayName)' is externally managed: it is not adopted and no management tag is proposed."))
+        }
+        $result.Ownership = switch ($App.adoption) {
+            'ExternallyManaged' { New-M365TkOwnership -ResourceKey $label -Ownership ExternallyManaged -Basis 'Declared ExternallyManaged: compared, never changed.' }
+            'AdoptExisting' { New-M365TkOwnership -ResourceKey $label -Ownership Adopted -Basis $(if ($tagged) { 'Declared AdoptExisting; the management tag is present.' } else { 'Declared AdoptExisting; adoption is proposed (AdoptApplication, requires -AllowAdoption).' }) }
+            default { New-M365TkOwnership -ResourceKey $label -Ownership ToolkitCreated -Basis 'Found by its management tag.' }
         }
         if ($App.signInAudience -and $App.signInAudience -ne $current.signInAudience) {
             $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Drift -Message "signInAudience is '$($current.signInAudience)', desired '$($App.signInAudience)'. Audience changes are not applied automatically." -Resolution 'Change the audience deliberately after reviewing its impact.'))
@@ -248,6 +260,7 @@ function New-M365TkApplicationPlan {
         if ($patch.Count) {
             $actions.Add((New-M365TkAction -ResourceKey $label -Operation UpdateApplication -Tier IdentityModify -Description "Update application '$($current.displayName)': $(@($patch.Keys) -join ', ') (additive)." -Method PATCH -Uri "v1.0/applications/$($current.id)" -Body $patch -Previous $previous -Rollback @{ method = 'PATCH'; uri = "v1.0/applications/$($current.id)"; body = $previous }))
         }
+        if ($adoptAction) { $actions.Add($adoptAction) }
         else {
             $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "Application '$($current.displayName)' matches the desired registration."))
         }

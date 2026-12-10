@@ -1,4 +1,4 @@
-# Integration contract — M365.Provisioning 0.7.0
+# Integration contract - M365.Provisioning 0.7.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
@@ -7,10 +7,11 @@ and may change without notice.
 Contract version: **2.0** (0.7.0). The major version changed because one outcome now exits differently: an apply or
 rollback whose writes were all accepted, but at least one of which could not be read back, used to exit 0
 (`Succeeded`) and now exits 8 (`AppliedUnverified`). Nothing else changed incompatibly; 1.0 to 1.5 were additive (see
-`CHANGELOG.md`). The envelope schema keeps `schemaVersion` 1.0 and gains the one status value and exit code 8, so a
-consumer that validates envelopes against an older copy of the schema rejects an `AppliedUnverified` envelope.
-Consumers pinned to an earlier package (for example 0.3.0, contract 1.2) are unaffected until they upgrade. It covers the configuration schema 1.0,
-the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
+`CHANGELOG.md`). The new status value lives only in **envelope schema 2.0**: 0.7.0 writes `schemaVersion` `"2.0"`,
+and envelope schema 1.0 is kept unchanged for historical envelopes, so no incompatible value appears under the 1.0
+identifier (§3a). Consumers pinned to an earlier package (for example 0.3.0, contract 1.2) are unaffected until they
+upgrade. It covers the configuration schema 1.0 (0.7.0 adds the adoption value `ExternallyManaged`, §4b),
+the envelope schemas 1.0 and 2.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
 `rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
 consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
 affected schema and is listed in the changelog. Additive fields are not breaking changes, so consumers must ignore
@@ -34,7 +35,7 @@ behavior. Module functions run in the module's own scope and are not affected by
 module itself also runs under `Set-StrictMode -Version Latest`; its behavior for absent optional members is unchanged.
 
 | Mode | Contacts Microsoft 365 | Changes the tenant | Required options |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `Validate` | no | no | `-ConfigurationPath` |
 | `Permissions` | only with `-TestSession` | no | `-ConfigurationPath` |
 | `Discover` | read | no | optional `-TenantId` (adds a binding check) |
@@ -45,6 +46,7 @@ module itself also runs under `Set-StrictMode -Version Latest`; its behavior for
 | `Rollback` | read + write | **yes**, only with `-Apply`, `-AllowDestructive` and the approved `-PlanDigest` | `-JournalPath` |
 
 The script never signs in on its own. The caller either:
+
 - connects first with `Connect-MgGraph` in the same process (module use), or
 - passes `-Connect`, which signs in interactively for the tenant in the configuration (or `-TenantId`) and requests
   the least-privileged scopes the mode needs. `Apply` requests write scopes; every other mode requests read scopes.
@@ -52,7 +54,7 @@ The script never signs in on its own. The caller either:
 ## 2. Exit codes
 
 | Code | Status | What the caller should do |
-|---|---|---|
+| --- | --- | --- |
 | 0 | `Succeeded`, `NoChanges`, `WhatIf` | Continue. |
 | 1 | `UnexpectedError` | Stop. Report `message` and `correlationId`. |
 | 2 | `InvalidConfiguration` | Fix the configuration or arguments; `data.checks` lists the failures. |
@@ -75,11 +77,11 @@ that is both partial and inconclusive exits 7. The toolkit never repeats a write
 `PartiallyCompleted` (some reads failed, or (1.4) were not attempted because the token lacks their permission; no
 write was sent).
 
-## 3. Envelope (schema `src/M365.Provisioning/schemas/m365-provisioning.envelope.v1.schema.json`)
+## 3. Envelope (schema `src/M365.Provisioning/schemas/m365-provisioning.envelope.v2.schema.json`)
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.7.0",
+  "schemaVersion": "2.0", "tool": "M365.Provisioning", "toolVersion": "0.7.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -90,7 +92,7 @@ write was sent).
 `data` by mode:
 
 | Mode | `data` |
-|---|---|
+| --- | --- |
 | Validate | `{ checks[] }` |
 | Permissions | `{ requirements[], session[]? }` |
 | Discover | discovery `{ session, organization }`, or `{ discovery, tenantBinding[] }` with `-TenantId` |
@@ -103,12 +105,45 @@ write was sent).
 A **check** is `{ check, status, message, value }`, where `status` is one of `PASS`, `FAIL`, `WARNING` or
 `NOT CHECKED`. `NOT CHECKED` never counts as success: the toolkit blocks on it exactly as it blocks on `FAIL`.
 
+### 3a. Envelope versions and consumer migration (0.7.0)
+
+| | Envelope 1.0 | Envelope 2.0 |
+| --- | --- | --- |
+| Written by | 0.6.0 and earlier (contract 1.x) | 0.7.0 and later (contract 2.0) |
+| Schema file | `m365-provisioning.envelope.v1.schema.json` (unchanged, kept) | `m365-provisioning.envelope.v2.schema.json` |
+| `schemaVersion` | `"1.0"` | `"2.0"` |
+| `status` | 12 values | the same 12 plus `AppliedUnverified` |
+| `exitCode` | 0 to 7 | 0 to 8; `AppliedUnverified` must be 8 |
+| Writes accepted, one or more not read back | `Succeeded`, exit 0 | `AppliedUnverified`, exit 8 |
+
+**Reading envelopes.** Pick the schema by the envelope's own `schemaVersion`, never by the toolkit version you
+expect. A historical 1.0 envelope stays valid under 1.0 and is read as before. `ConvertFrom-M365SetupEnvelope` (§5)
+does this: it validates against the declared version and returns `outcome` (`Completed`, `AppliedUnverified`,
+`NotApplied`, `Failed`, `Error`), `succeeded` (true only for `Completed`) and `requiresReconciliation`.
+
+**Unsupported versions.** A `schemaVersion` the consumer does not know (for example a future `3.0`) must be refused,
+not guessed: treat the run as not confirmed, keep the evidence, and stop. `ConvertFrom-M365SetupEnvelope` throws
+`UnsupportedEnvelopeVersion`; an envelope that breaks its declared version's schema throws `InvalidEnvelope`.
+
+**Migrating a consumer from contract 1.x to 2.0.**
+
+1. Accept exit code 8 and status `AppliedUnverified`. Never map either to success: an unknown non-zero exit is
+   already a failure, and 8 must stay one.
+2. On 8: keep the journal, do not apply the same plan again, and do not roll back on this result alone. Re-run `Plan`
+   or `Drift` with a session that can read the permissions; `NoChanges` confirms the state.
+3. Validate each envelope against the schema of its own `schemaVersion` (1.0 or 2.0), or call
+   `ConvertFrom-M365SetupEnvelope`.
+4. Pass `-AllowAdoption` only when a reviewed plan contains `AdoptApplication` actions that the resource owner
+   approved (§4b).
+A consumer that stays on a 1.x package (for example Akole on 0.3.0, contract 1.2) needs no change until it upgrades.
+
 ## 4. Documents
 
 **Plan** (`kind: "plan"`). Fields: `schemaVersion`, `toolVersion`, `tenantId`, `configurationDigest`, `digest`,
 `status` (`ChangesPending` | `NoChanges` | `Blocked` | (1.5) `Partial`), (1.5) `coverage { complete, excluded[] }`,
 `summary { actions, byTier, blocked, drift, warnings }`,
 `requiredPermissions[]`, `tenantBinding[]`, `references`, `actions[]`, `findings[]` and `createdUtc`.
+
 - Each action has `id` (A001…), `resourceKey`, `operation`, `tier`, `beta`, `description`, `method`, `uri`,
   `body`, `produces`, `previous` and `rollback`.
 - Each finding has `resourceKey`, `kind` (`NoChange` | `Drift` | `Blocked` | `Warning` | `NotImplemented`),
@@ -120,16 +155,36 @@ A **check** is `{ check, status, message, value }`, where `status` is one of `PA
 **Tiers.** Each tier needs its own switch on `Apply`:
 
 | Tier | Meaning | Switch |
-|---|---|---|
+| --- | --- | --- |
 | `ResourceCreate`, `ResourceModify`, `IdentityCreate`, `IdentityModify` | Create or additively update | `-Apply` only |
 | `AdminConsent` | Tenant-wide consent (app role assignments, AllPrincipals delegated grants) | `-AllowAdminConsent` |
 | `PermissionGrant` | Selected-scope grants on sites, libraries, folders | `-AllowPermissionGrant` |
 | any action with `beta: true` | Microsoft Graph beta endpoint (site creation without a group) | `-AllowBeta` |
+| (0.7.0) `Adoption` | `AdoptApplication`: adds the management tag to an existing application declared `AdoptExisting` | `-AllowAdoption` |
 | `Destructive` | Only in rollback plans | `-AllowDestructive` |
+
+### 4b. Ownership and adoption (0.7.0)
+
+Each plan carries `ownership[]`, one record per declared application and site: `{ resourceKey, ownership, basis }`.
+It is part of the plan digest.
+
+| `ownership` | Meaning | What the toolkit may change |
+| --- | --- | --- |
+| `ToolkitCreated` | Created by this plan (`CreateIfMissing`), or found by the toolkit's management tag | As declared; the tag is written at creation |
+| `Adopted` | Declared `AdoptExisting`, and tagged or proposed for tagging | As declared, after the `AdoptApplication` action is approved with `-AllowAdoption` |
+| `ExternallyManaged` | Declared `ExternallyManaged` | Nothing. Differences become `Drift` findings, never actions; no tag is proposed |
+| `Unknown` | Not located, blocked, or not established (for example an existing site declared `CreateIfMissing`) | Nothing it did not create |
+
+Discovered-only resources (read by `Discover`, `Export` or the read-only validation) are never changed and never
+tagged. Discovery, export, validation and a partial plan are not adoption: `Export` writes `ExternallyManaged`. To
+manage an existing resource, an owner changes its adoption to `AdoptExisting` deliberately, reviews a complete plan,
+and applies it with `-AllowAdoption`. The configuration value `ExternallyManaged` requires `appId` (applications) or
+`url` (sites), like `AdoptExisting`.
 
 **Journal** (`kind: "journal"`). Fields: `correlationId`, `tenantId`, `planDigest`, `status`, `reasons[]`,
 (1.5) `verificationSummary`, `checks[]`, `entries[]` and `plan`. The rollback journal (`kind: "rollbackJournal"`)
 carries the same `verificationSummary`.
+
 - (1.5) `verificationSummary { checked, verified, inconclusive, failed, unconfirmedActions[] }` counts the post-write
   verifications in `entries[]`. When `inconclusive` > 0, `reasons[]` also holds one `VerificationInconclusive: ...`
   line naming the unconfirmed action IDs, and the setup envelope's `message` carries it. (2.0) A run that would
@@ -160,10 +215,11 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
 `tenantBinding[]`, `session`, `steps[]` (`step`, `target`, `status`, `classification`, `message`, `result`),
 `requestAudit` (`total`, `byMethod`, `writesSent`, `writesRefused`, `truncated`), `files`, and (1.3) `dispositions[]` and
 `dispositionCounts`. An invalid scope (exit 2) writes no record.
+
 - Each disposition (1.3) is `{ item, target, disposition, reason, complete }`. `disposition` is one of:
 
   | Value | Meaning |
-  |---|---|
+  | --- | --- |
   | `PASS` | The item was read and the check holds. `complete: false` marks a caller-dependent or partial view (for example a folder's permission listing) that must not be read as a full inventory |
   | `FAIL` | The read failed for a reason other than authorization, or a write was sent or refused (`NoRemoteMutation`) |
   | `BLOCKED` | A prerequisite is missing: the scope names no approved identifiers for the category, the binding did not pass, or the session was refused (`Authorization`). Never evidence of absence |
@@ -181,7 +237,7 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
   documents. A write-capable permission counts only where the page lists it.
 
   | Step (operation) | Endpoints and accepted delegated permissions |
-  |---|---|
+  | --- | --- |
   | `ApplicationState`, `PermissionComparison` | applications, servicePrincipals, appRoleAssignments: `Application.Read.All`, `Application.ReadWrite.All`, `Directory.Read.All`, `Directory.ReadWrite.All`; oauth2PermissionGrants: `Directory.Read.All`, `DelegatedPermissionGrant.ReadWrite.All`, `Directory.ReadWrite.All` |
   | `SiteState` | site get, list lists: `Sites.Read.All`, `Sites.ReadWrite.All`; columns: also `Sites.Manage.All`, `Sites.FullControl.All`; library drive: as drive get |
   | `LibraryDrive`, `OneDriveState` | drive get, driveItem get, driveItem permissions: `Files.Read.All`, `Files.ReadWrite.All`, `Sites.Read.All`, `Sites.ReadWrite.All`; `Files.Read`, `Files.ReadWrite` only for `-SignedInUserPrincipalName`'s own OneDrive |
@@ -226,28 +282,29 @@ as `validation.json`, with `requests.json` beside it). Fields: `schemaVersion`, 
 ## 5. Module functions
 
 | Function | Purpose | Reads | Writes |
-|---|---|---|---|
-| `Test-M365ProvisioningConfiguration -Path / -Json` | Schema plus semantic validation → checks | — | — |
-| `Import-M365ProvisioningConfiguration -Path / -Json` | Validated configuration with `_meta.digest`; throws `InvalidConfiguration` | — | — |
-| `Get-M365ProvisioningRequiredScope -Path [-IncludeWrite] / -Plan [-TestSession]` | Least-privilege permission requirements | — / session | — |
-| `Get-M365TenantDiscovery` | Session (no token, no account) and organization | Graph | — |
-| `Test-M365TenantBinding -ExpectedTenantId [-VerifiedDomain]` | Binding checks | Graph | — |
-| `Get-M365ApplicationState -AppId / -Key / -DisplayName` | Registration, service principal, consent, credential metadata | Graph | — |
-| `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | — |
-| `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants; `permissionSummary` per folder (1.2, §11) | Graph | — |
-| `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants; `folder.permissionSummary` (1.2, §11) | Graph | — |
-| `Get-M365DriveState -DriveId [-FolderPath]` (1.4) | One drive by ID (`name` = library display name; (1.5) `site` from `sharepointIds`) and approved folders with their grants and `permissionSummary`; no folder contents | Graph | — |
-| `Get-M365OneDriveFolderState ... -DriveId` (1.5) | Reads only the folder in an already resolved OneDrive | Graph | — |
-| `Get-M365ReadCapability [-Operation] [-GrantedScope] [-OwnOneDrive]` (1.5) | Endpoint-level read permissions per validation operation, and whether a token satisfies them | — | — |
-| `Get-M365PermissionClassification -Permission` (1.5) | `ReadOnly`, `WriteCapable`, `Authentication` or `Unclassified`, from the permission name's operation segment | — | — |
+| --- | --- | --- | --- |
+| `Test-M365ProvisioningConfiguration -Path / -Json` | Schema plus semantic validation → checks | - | - |
+| `Import-M365ProvisioningConfiguration -Path / -Json` | Validated configuration with `_meta.digest`; throws `InvalidConfiguration` | - | - |
+| `Get-M365ProvisioningRequiredScope -Path [-IncludeWrite] / -Plan [-TestSession]` | Least-privilege permission requirements | - / session | - |
+| `Get-M365TenantDiscovery` | Session (no token, no account) and organization | Graph | - |
+| `Test-M365TenantBinding -ExpectedTenantId [-VerifiedDomain]` | Binding checks | Graph | - |
+| `Get-M365ApplicationState -AppId / -Key / -DisplayName` | Registration, service principal, consent, credential metadata | Graph | - |
+| `Get-M365SiteState -Url` | Libraries (list and drive IDs, custom columns) and Selected grants | Graph | - |
+| `Get-M365SiteState -Url -FolderPath '<library>/<path>'` (1.1) | Also the approved library folders and their grants; `permissionSummary` per folder (1.2, §11) | Graph | - |
+| `Get-M365OneDriveFolderState -UserPrincipalName [-FolderPath]` | OneDrive, folder and folder grants; `folder.permissionSummary` (1.2, §11) | Graph | - |
+| `Get-M365DriveState -DriveId [-FolderPath]` (1.4) | One drive by ID (`name` = library display name; (1.5) `site` from `sharepointIds`) and approved folders with their grants and `permissionSummary`; no folder contents | Graph | - |
+| `Get-M365OneDriveFolderState ... -DriveId` (1.5) | Reads only the folder in an already resolved OneDrive | Graph | - |
+| `Get-M365ReadCapability [-Operation] [-GrantedScope] [-OwnOneDrive]` (1.5) | Endpoint-level read permissions per validation operation, and whether a token satisfies them | - | - |
+| `Get-M365PermissionClassification -Permission` (1.5) | `ReadOnly`, `WriteCapable`, `Authentication` or `Unclassified`, from the permission name's operation segment | - | - |
 | `Export-M365ProvisioningConfiguration ... -ExcludedCategory @{ <category> = <reason> }` (1.5) | Partial export with `coverage.complete = false` | Graph | local file |
-| `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | — |
-| `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | — | — |
-| `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | — |
-| `Test-M365ProvisioningDrift -Path / -Configuration` | Drift document | Graph | — |
-| `Export-M365ProvisioningConfiguration` | Brownfield configuration that adopts what exists; validated before return | Graph | local file |
+| `Compare-M365ApplicationPermission -AppId` (1.1) | Requested versus granted permissions: `Granted`, `RequestedNotGranted`, `GrantedNotRequested` | Graph | - |
+| `Get-M365ProvisioningRequestAudit [-Reset]` (1.1) | Requests sent in this session (method and path), `writesSent`, `writesRefused` | - | - |
+| `New-M365ProvisioningPlan -Path / -Configuration` | Plan document | Graph | - |
+| `Test-M365ProvisioningDrift -Path / -Configuration` | Drift document | Graph | - |
+| `Export-M365ProvisioningConfiguration` | Brownfield configuration describing what exists, with adoption `ExternallyManaged` (0.7.0; discovery, not adoption); validated before return | Graph | local file |
+| `ConvertFrom-M365SetupEnvelope -Json` (0.7.0) | Version-aware envelope reader (§3a): `outcome`, `succeeded`, `requiresReconciliation`; refuses unknown versions | - | - |
 | `Invoke-M365ProvisioningPlan -ExpectedPlanDigest -Apply [...]` | Apply an approved plan → journal | Graph | **tenant** |
-| `Get-M365ProvisioningRollbackPlan -JournalPath / -Journal` | Rollback plan (offline) | — | — |
+| `Get-M365ProvisioningRollbackPlan -JournalPath / -Journal` | Rollback plan (offline) | - | - |
 | `Invoke-M365ProvisioningRollback -ExpectedRollbackDigest -Apply -AllowDestructive` | Apply a rollback → rollback journal | Graph | **tenant** |
 
 Both tenant-changing functions support `-WhatIf` and declare `ConfirmImpact = High`. Non-interactive callers pass
@@ -259,7 +316,7 @@ A requirement passes when the session holds **any one** of its permissions. The 
 first, and `-Connect` requests the first.
 
 | Requirement | Used for | Accepted permissions |
-|---|---|---|
+| --- | --- | --- |
 | ReadOrganization | tenant binding | User.Read, Organization.Read.All, Directory.Read.All |
 | ReadApplications | application discovery | Application.Read.All, Application.ReadWrite.All, Directory.Read.All |
 | ReadDelegatedGrants | consent discovery | Directory.Read.All, DelegatedPermissionGrant.ReadWrite.All, Directory.ReadWrite.All |
@@ -284,7 +341,7 @@ or has side effects. A grantee needs a consented Selected application permission
 a lower-level scope never reaches a higher-level resource:
 
 | Target | Request | Body | Grantee scopes that cover it |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Site | `POST sites/{id}/permissions` | `{ roles, grantedToIdentities: [ { application: { id, displayName } } ] }` | `Sites.Selected` |
 | List (library) | `POST sites/{id}/lists/{id}/permissions` | `{ roles, grantedToV2: { application: { id, displayName } } }` | `Sites.Selected`, `Lists.SelectedOperations.Selected` |
 | DriveItem (library or OneDrive folder) | `POST drives/{id}/items/{id}/permissions` | `{ roles, grantedToV2: { application: { id } } }` | the two above, `ListItems.SelectedOperations.Selected`, `Files.SelectedOperations.Selected` |
@@ -304,9 +361,9 @@ This toolkit prepares the tenant: the application registration, its consent, the
 Selected grants. It does not authenticate as the connector, read or write content, run acceptance tests, or manage
 recording baselines; those stay with the connector. A typical installer sequence:
 
-1. `Validate` → 2. `Permissions` → 3. `Plan` (present it; record its digest and the operator's approval) →
-4. `Apply -PlanDigest <digest> -Apply` with only the tier switches the operator approved →
-5. connector-side acceptance → 6. on failure, `Rollback` (plan, approve its digest, then apply).
+1.`Validate` → 2.`Permissions` → 3.`Plan` (present it; record its digest and the operator's approval) →
+4.`Apply -PlanDigest <digest> -Apply` with only the tier switches the operator approved →
+5.connector-side acceptance → 6.on failure, `Rollback` (plan, approve its digest, then apply).
 
 ## 8. Authentication, approval and boundaries
 
@@ -319,11 +376,12 @@ completed by the person who signs in; the toolkit never automates it.
 **Approval.** Each change is approved by a human, and the approval is bound to an exact digest:
 
 | What changes | Needed on the call | Approved by |
-|---|---|---|
+| --- | --- | --- |
 | Any write | `-Mode Apply`, `-Apply`, `-PlanDigest <digest of the reviewed plan>` | Operator who reviewed the plan |
 | Tenant-wide consent | plus `-AllowAdminConsent` | An administrator allowed to consent |
 | Selected grants | plus `-AllowPermissionGrant` | The owner of the resource being granted |
 | Graph beta site creation | plus `-AllowBeta` | Operator |
+| (0.7.0) Management tag on an existing resource (`AdoptApplication`) | plus `-AllowAdoption` | The resource's owner, as an explicit adoption decision |
 | Any delete | `-Mode Rollback`, `-Apply`, `-AllowDestructive`, `-PlanDigest <rollback digest>` | Operator; deletes of lists, columns, folders and grants are permanent |
 
 A consumer must show the plan and record who approved which digest. It must never pass a digest it did not show.
@@ -378,6 +436,7 @@ The zip keeps the repository layout and contains `package-manifest.json` (versio
 `sourceClean`, and the SHA-256 and size of every file). It is reproducible for the same commit and .NET runtime.
 
 The consumer:
+
 1. pins the version **and** the zip's SHA-256, and checks the hash before extracting;
 2. extracts to a private, versioned directory, for example `<consumer>/vendor/M365.Provisioning/<version>/`;
 3. checks every file against `package-manifest.json`, and refuses a package with `sourceClean = false`;
@@ -392,7 +451,7 @@ An upgrade is a new pinned version and hash. Plans and digests do not carry over
 Three questions are separate, and the toolkit answers only the first:
 
 | Question | Who answers it | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | **Toolkit grant validation.** Was the requested grant created on the intended target, for the intended application, with the intended role, and was it removed again on rollback? | This toolkit | Journal `verification` (`GrantReadBack`, `RevocationReadBack`), plan findings, request audit |
 | **Synchronization validation.** Can the connector, with its own runtime token, enumerate, read, download and track changes (delta) inside the granted folder, and is it refused outside it and for writes? | The consumer (for LiZ: Akole), with the runtime identity | The consumer's runtime probes: before the grant refused, after it allowed, siblings not visible, writes refused |
 | **Employee authorization validation.** Does what the connector synchronizes match what each person is allowed to see? | The consumer, against an administrator's view | A comparison of the effective sharing on the source items with the connector's output |

@@ -50,7 +50,7 @@ function Test-M365ProvisioningConfiguration {
 
     $appKeys = @($applications | ForEach-Object { $_.key })
     foreach ($app in $applications) {
-        if ($app.adoption -eq 'AdoptExisting' -and -not $app.appId) { $failures.Add("Application '$($app.key)': AdoptExisting requires appId.") }
+        if ($app.adoption -in 'AdoptExisting', 'ExternallyManaged' -and -not $app.appId) { $failures.Add("Application '$($app.key)': $($app.adoption) requires appId.") }
         foreach ($access in @($app.requiredResourceAccess | Where-Object { $_ })) {
             if (-not @($access.delegated).Count -and -not @($access.application).Count) {
                 $failures.Add("Application '$($app.key)': resource '$($access.resource)' lists no delegated or application permission.")

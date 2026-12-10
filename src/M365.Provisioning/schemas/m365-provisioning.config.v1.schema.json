@@ -54,7 +54,7 @@
     "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^|{}\"*:<>?/\\\\]+$" },
     "folderPath": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^|{}\"*:<>?\\\\]+$" },
     "permissionName": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-    "adoption": { "enum": ["CreateIfMissing", "AdoptExisting"] },
+    "adoption": { "enum": ["CreateIfMissing", "AdoptExisting", "ExternallyManaged"] },
     "selectedRole": { "enum": ["read", "write", "owner", "fullcontrol"] },
     "resourceAccess": {
       "type": "object",

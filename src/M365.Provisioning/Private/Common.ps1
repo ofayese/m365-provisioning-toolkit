@@ -76,7 +76,7 @@ function New-M365TkAction {
     param(
         [Parameter(Mandatory)][string]$ResourceKey,
         [Parameter(Mandatory)][string]$Operation,
-        [Parameter(Mandatory)][ValidateSet('ResourceCreate', 'ResourceModify', 'IdentityCreate', 'IdentityModify', 'PermissionGrant', 'AdminConsent', 'Destructive')][string]$Tier,
+        [Parameter(Mandatory)][ValidateSet('ResourceCreate', 'ResourceModify', 'IdentityCreate', 'IdentityModify', 'Adoption', 'PermissionGrant', 'AdminConsent', 'Destructive')][string]$Tier,
         [Parameter(Mandatory)][string]$Description,
         [Parameter(Mandatory)][ValidateSet('POST', 'PATCH', 'DELETE')][string]$Method,
         [Parameter(Mandatory)][string]$Uri,
@@ -204,3 +204,25 @@ function ConvertTo-M365TkNormalizedConfiguration {
     Add-M365TkSchemaDefault -Value $Configuration -Node $script:M365TkConfigSchema -Root $script:M365TkConfigSchema
     $Configuration
 }
+
+function Set-M365TkExternallyManaged {
+    <#
+    (0.7.0) A resource declared with adoption ExternallyManaged is compared, never changed: every action planned for it
+    becomes a Drift finding, so the plan states what differs without proposing to change it. The toolkit adopts a
+    resource only when the configuration says AdoptExisting and the apply carries -AllowAdoption.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Rewrites an in-memory plan part; changes no system state.')]
+    param([Parameter(Mandatory)]$Part)
+    foreach ($action in @($Part.Actions)) {
+        $Part.Findings.Add((New-M365TkFinding -ResourceKey $action.resourceKey -Kind Drift -Message "Not planned: $($action.description) The resource is externally managed (adoption ExternallyManaged), so the toolkit does not change it." -Resolution 'Change it outside this toolkit, or adopt it explicitly (adoption AdoptExisting, applied with -AllowAdoption).'))
+    }
+    $Part.Actions.Clear()
+}
+
+function New-M365TkOwnership {
+    <# (0.7.0) One ownership record: ToolkitCreated, Adopted, ExternallyManaged or Unknown, and why. #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Builds an in-memory ownership record; changes no system state.')]
+    param([Parameter(Mandatory)][string]$ResourceKey, [Parameter(Mandatory)][ValidateSet('ToolkitCreated', 'Adopted', 'ExternallyManaged', 'Unknown')][string]$Ownership, [Parameter(Mandatory)][string]$Basis)
+    [ordered]@{ resourceKey = $ResourceKey; ownership = $Ownership; basis = $Basis }
+}
+

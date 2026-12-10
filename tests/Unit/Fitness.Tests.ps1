@@ -126,6 +126,13 @@ Describe 'Fitness: defect classes found while building this toolkit' {
         $manifest.PrivateData.PSData.LicenseUri | Should -Match '/LICENSE$'
         $manifest.Copyright | Should -Match 'Apache License, Version 2\.0'
         $manifest.Copyright | Should -Not -Match 'All rights reserved'
+        # No legal entity is named as holder of the whole toolkit without evidence (corrected after e13c660);
+        # the source's own notice is preserved for the ITECH-derived portions only.
+        $manifest.Copyright | Should -Not -Match 'ITECH Development Charities'
+        $notice = Get-Content -LiteralPath (Join-Path $root 'NOTICE') -Raw
+        $notice | Should -Not -Match '(?m)^Copyright \d{4} ITECH'
+        $notice | Should -Match ([regex]::Escape('(c) ITECH Development Charities. All rights reserved.'))
+        $notice | Should -Match 'not relicensed'
         $build = Get-Content -LiteralPath (Join-Path $root 'scripts/Build-M365ProvisioningPackage.ps1') -Raw
         foreach ($name in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') { $build | Should -Match "Path = '$([regex]::Escape($name))'" }
     }
@@ -133,5 +140,31 @@ Describe 'Fitness: defect classes found while building this toolkit' {
     It 'never wraps paged results in a single-element array (comma operator on -All output)' {
         $graph = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'Private/Graph.ps1') -Raw
         $graph | Should -Not -Match '(?m)^\s*,\s*\$items'
+    }
+}
+
+Describe 'Package build (0.7.0)' {
+    It 'writes an SPDX 2.3 bill of materials matching the manifest, marks the distribution, and never overwrites' {
+        $out = Join-Path $TestDrive 'pkg'
+        $result = & (Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1') -OutputDirectory $out -AllowDirty
+        $result.distribution | Should -Be 'InternalCandidate'
+        Split-Path -Leaf $result.package | Should -Match '-internal\.zip$'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($result.package)
+        try {
+            $read = { param($name) $r = [IO.StreamReader]::new($zip.GetEntry($name).Open()); try { $r.ReadToEnd() } finally { $r.Dispose() } }
+            $manifest = (& $read 'package-manifest.json') | ConvertFrom-Json
+            $sbomText = & $read 'sbom.spdx.json'
+        }
+        finally { $zip.Dispose() }
+        $sbom = $sbomText | ConvertFrom-Json
+        $sbom.spdxVersion | Should -Be 'SPDX-2.3'
+        $manifest.envelopeSchemaVersion | Should -Be '2.0'
+        $manifest.license | Should -Be 'Apache-2.0 AND LicenseRef-ITECH-Authorized-Redistribution'
+        $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false).GetBytes($sbomText))).ToLowerInvariant()
+        $manifest.sbom.sha256 | Should -Be $sha
+        @($sbom.files.fileName | ForEach-Object { $_.Substring(2) } | Sort-Object) | Should -Be @($manifest.files.path | Sort-Object)
+        ($sbom.files | Where-Object fileName -eq './src/M365.Provisioning/Public/Test-M365TenantBinding.ps1').licenseConcluded | Should -Be 'LicenseRef-ITECH-Authorized-Redistribution'
+        { & (Join-Path $script:root 'scripts/Build-M365ProvisioningPackage.ps1') -OutputDirectory $out -AllowDirty } | Should -Throw '*immutable*'
     }
 }

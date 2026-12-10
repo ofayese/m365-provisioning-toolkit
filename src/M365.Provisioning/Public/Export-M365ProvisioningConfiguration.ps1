@@ -4,8 +4,10 @@ function Export-M365ProvisioningConfiguration {
     Brownfield adoption: reads existing applications and sites and writes an equivalent desired-state configuration
     (schema 1.0) that adopts them as they are. Read-only.
     .DESCRIPTION
-    Applications export with adoption AdoptExisting, their permissions by name, redirect URIs and the admin consent
-    that is already fully granted. Sites export with adoption AdoptExisting, their visible document libraries,
+    (0.7.0) Export is discovery, not adoption: everything exports with adoption ExternallyManaged, which a plan
+    compares but never changes. To manage an exported resource, change its adoption to AdoptExisting deliberately.
+    Applications export with adoption ExternallyManaged, their permissions by name, redirect URIs and the admin consent
+    that is already fully granted. Sites export with adoption ExternallyManaged, their visible document libraries,
     custom columns and application grants. Planning the exported file against the same tenant yields no change
     except the management tag added to each adopted application. The result is validated against the schema
     before it is returned or written; an export that does not validate is a defect and throws.
@@ -82,7 +84,7 @@ function Export-M365ProvisioningConfiguration {
             if ($roles.Count) { $item.application = @($roles | Sort-Object -Unique) }
             $access.Add($item)
         }
-        $exported = [ordered]@{ key = $key; displayName = $app.displayName; adoption = 'AdoptExisting'; appId = $app.appId }
+        $exported = [ordered]@{ key = $key; displayName = $app.displayName; adoption = 'ExternallyManaged'; appId = $app.appId }
         if ($app.signInAudience -in 'AzureADMyOrg', 'AzureADMultipleOrgs') { $exported.signInAudience = $app.signInAudience }
         if ($app.publicClientRedirectUris) { $exported.publicClientRedirectUris = @($app.publicClientRedirectUris) }
         $webUris = @($app.webRedirectUris | Where-Object { $_ -like 'https://*' })
@@ -108,7 +110,7 @@ function Export-M365ProvisioningConfiguration {
     $sites = foreach ($url in $SiteUrl) {
         $state = Get-M365SiteState -Url $url
         if (-not $state) { throw "No site exists at $url (NotFound)." }
-        $exported = [ordered]@{ key = & $newKey (($url.TrimEnd('/') -split '/')[-1]); url = $url.TrimEnd('/'); adoption = 'AdoptExisting' }
+        $exported = [ordered]@{ key = & $newKey (($url.TrimEnd('/') -split '/')[-1]); url = $url.TrimEnd('/'); adoption = 'ExternallyManaged' }
         $siteGrants = @(& $toGrant @($state.applicationGrants | ForEach-Object { [pscustomobject]@{ AppId = $_.appId; DisplayName = $_.displayName; Roles = $_.roles } }))
         if ($siteGrants.Count) { $exported.applicationGrants = $siteGrants }
         $libraries = foreach ($library in $state.libraries) {

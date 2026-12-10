@@ -560,7 +560,8 @@ Describe 'Build-M365ProvisioningPackage.ps1' {
         @($manifest.files.path) | Should -Contain 'scripts/Invoke-M365Setup.ps1'
         @($manifest.files.path) | Should -Contain 'src/M365.Provisioning/M365.Provisioning.psd1'
         @($manifest.files.path) | Should -Contain 'docs/integration-contract.md'
-        @(Get-ChildItem $extract -Recurse -File).Count | Should -Be (@($manifest.files).Count + 1)
+        # package-manifest.json and (0.7.0) sbom.spdx.json are the two entries outside the file list.
+        @(Get-ChildItem $extract -Recurse -File).Count | Should -Be (@($manifest.files).Count + 2)
         (Get-Content "$($a.package).sha256" -Raw) | Should -Match "^$($a.sha256)  "
     }
 }

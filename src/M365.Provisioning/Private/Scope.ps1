@@ -29,6 +29,7 @@ $script:M365TkScopeCatalog = [ordered]@{
 $script:M365TkOperationScope = @{
     CreateApplication              = 'WriteApplications'
     UpdateApplication              = 'WriteApplications'
+    AdoptApplication               = 'WriteApplications'
     CreateServicePrincipal         = 'WriteApplications'
     GrantApplicationPermission     = 'WriteAppRoleAssignment'
     CreateDelegatedPermissionGrant = 'WriteDelegatedGrants'

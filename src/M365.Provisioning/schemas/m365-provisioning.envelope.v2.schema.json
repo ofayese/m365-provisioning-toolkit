@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:m365-provisioning:schema:envelope:2.0",
+  "title": "M365.Provisioning setup envelope, version 2.0",
+  "description": "The single JSON document Invoke-M365Setup.ps1 (0.7.0 and later) writes to stdout (and to -OutputPath). exitCode always equals the process exit code. Version 2.0 adds the status AppliedUnverified (exit code 8): every write was accepted, at least one could not be read back. Version 1.0 documents never carry it. See docs/integration-contract.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "tool",
+    "toolVersion",
+    "mode",
+    "status",
+    "exitCode",
+    "correlationId",
+    "startedUtc",
+    "completedUtc",
+    "message",
+    "data"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "2.0"
+    },
+    "tool": {
+      "const": "M365.Provisioning"
+    },
+    "toolVersion": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "Validate",
+        "Permissions",
+        "Discover",
+        "Plan",
+        "Drift",
+        "Export",
+        "Apply",
+        "Rollback"
+      ]
+    },
+    "status": {
+      "enum": [
+        "Succeeded",
+        "NoChanges",
+        "WhatIf",
+        "UnexpectedError",
+        "InvalidConfiguration",
+        "PreconditionFailed",
+        "ChangesPending",
+        "DriftDetected",
+        "Blocked",
+        "AuthorizationRequired",
+        "PartiallyApplied",
+        "Failed",
+        "AppliedUnverified"
+      ]
+    },
+    "exitCode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "startedUtc": {
+      "type": "string"
+    },
+    "completedUtc": {
+      "type": "string"
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "data": {}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "Succeeded",
+              "NoChanges",
+              "WhatIf"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "UnexpectedError"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "InvalidConfiguration"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "PreconditionFailed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 3
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "ChangesPending",
+              "DriftDetected"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "Blocked"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 5
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "AuthorizationRequired"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 6
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "PartiallyApplied",
+              "Failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 7
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "AppliedUnverified"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "const": 8
+          }
+        }
+      }
+    }
+  ]
+}

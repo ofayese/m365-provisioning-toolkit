@@ -39,15 +39,26 @@ function New-M365ProvisioningPlan {
     foreach ($app in @($config.applications | Where-Object { $_ })) { $applicationIndex[$app.key] = $app }
     $actions = [Collections.Generic.List[object]]::new()
     $findings = [Collections.Generic.List[object]]::new()
+    $ownership = [Collections.Generic.List[object]]::new()
 
     foreach ($app in @($config.applications | Where-Object { $_ })) {
         $part = New-M365TkApplicationPlan -App $app -ResourceCache $resourceCache -CredentialWarningDays $warnDays
+        if ($app.adoption -eq 'ExternallyManaged') { Set-M365TkExternallyManaged -Part $part }
+        $ownership.Add($part.Ownership)
         foreach ($k in $part.Known.Keys) { $known[$k] = $part.Known[$k] }
         $part.Actions | ForEach-Object { $actions.Add($_) }
         $part.Findings | ForEach-Object { $findings.Add($_) }
     }
     foreach ($site in @($config.sites | Where-Object { $_ })) {
         $part = New-M365TkSitePlan -Site $site -ApplicationIndex $applicationIndex -Known $known
+        $siteLabel = "site:$($site.key)"
+        $siteBlocked = @($part.Findings | Where-Object { $_.kind -eq 'Blocked' -and $_.resourceKey -eq $siteLabel }).Count
+        $ownership.Add($(if ($site.adoption -eq 'ExternallyManaged') { New-M365TkOwnership -ResourceKey $siteLabel -Ownership ExternallyManaged -Basis 'Declared ExternallyManaged: compared, never changed.' }
+                elseif ($siteBlocked) { New-M365TkOwnership -ResourceKey $siteLabel -Ownership Unknown -Basis 'The site plan is blocked.' }
+                elseif (@($part.Actions | Where-Object { $_.operation -like 'Create*Site' }).Count) { New-M365TkOwnership -ResourceKey $siteLabel -Ownership ToolkitCreated -Basis 'Created by this plan (CreateIfMissing).' }
+                elseif ($site.adoption -eq 'AdoptExisting') { New-M365TkOwnership -ResourceKey $siteLabel -Ownership Adopted -Basis 'Declared AdoptExisting (sites carry no management tag).' }
+                else { New-M365TkOwnership -ResourceKey $siteLabel -Ownership Unknown -Basis 'The site exists and is declared CreateIfMissing; who created it is not recorded.' }))
+        if ($site.adoption -eq 'ExternallyManaged') { Set-M365TkExternallyManaged -Part $part }
         $part.Actions | ForEach-Object { $actions.Add($_) }
         $part.Findings | ForEach-Object { $findings.Add($_) }
     }
@@ -79,6 +90,7 @@ function New-M365ProvisioningPlan {
         references          = $references
         actions             = $actions.ToArray()
         findings            = $findings.ToArray()
+        ownership           = $ownership.ToArray()
     }
     # (0.6.0) A configuration that declares incomplete coverage (a partial export) plans as Partial. The excluded
     # categories were not discovered: nothing about them is known, so nothing about them is planned, and the plan is
@@ -116,6 +128,7 @@ function New-M365ProvisioningPlan {
         references          = $references
         actions             = $actions.ToArray()
         findings            = $findings.ToArray()
+        ownership           = $ownership.ToArray()
         createdUtc          = [DateTime]::UtcNow.ToString('o')
     }
 }

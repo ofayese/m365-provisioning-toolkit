@@ -3,7 +3,7 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
-## 0.7.0 — unreleased (branch `feature/0.7.0-safety`)
+## 0.7.0 — unreleased (internal candidate; merged into `feature/foundation`)
 
 Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 package
 (`artifacts/M365.Provisioning-0.6.0.zip`, contract 1.5) is not rebuilt or replaced. Akole stays on 0.3.0 (contract
@@ -13,8 +13,18 @@ Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 packag
 - **Apache License, Version 2.0.** Added `LICENSE` (official text), `NOTICE`, `THIRD_PARTY_NOTICES.md`,
   `CONTRIBUTING.md` (DCO sign-off) and `SECURITY.md`. The module manifest `Copyright` now names the license, and
   `PSData` gains `LicenseUri` and `ProjectUri`. Packages now include `LICENSE`, `NOTICE` and
-  `THIRD_PARTY_NOTICES.md`, and `package-manifest.json` gains `license: "Apache-2.0"`. Packages 0.2.0 to 0.6.0
-  (including the immutable 0.6.0 archive, SHA-256 `f96bd525…`) contain no license file and are not rebuilt.
+  `THIRD_PARTY_NOTICES.md`. Packages 0.2.0 to 0.6.0 (including the immutable 0.6.0 archive, SHA-256 `f96bd525…`)
+  contain no license file and are not rebuilt.
+- **Correction (after e13c660).** The first licensing commit named "ITECH Development Charities" as copyright holder
+  of the whole toolkit and put the ITECH-derived portions under Apache-2.0. Neither is supported by evidence yet:
+  `NOTICE` and the manifest now name "the M365.Provisioning contributors (see the Git history)", the source's notice
+  "(c) ITECH Development Charities. All rights reserved." is preserved for the ITECH-derived portions, and those
+  portions are redistributed under their author's authorization, not relicensed, until the owner confirms their
+  rights holder (SPDX `Apache-2.0 AND LicenseRef-ITECH-Authorized-Redistribution`).
+- **Package.** `package-manifest.json` gains `license` (that expression), `distribution` (`InternalCandidate` by
+  default; the zip is named `M365.Provisioning-<version>-internal.zip`), `envelopeSchemaVersion` and `sbom`. The zip
+  carries `sbom.spdx.json` (SPDX 2.3, reproducible). The build refuses to overwrite an existing archive (it used to
+  delete and rebuild one of the same name).
 
 ### Changed (breaking)
 - **Unconfirmed writes exit nonzero.** An apply or rollback whose writes were all accepted, but at least one of which
@@ -22,9 +32,20 @@ Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 packag
   `Succeeded`, exit 0. `reasons[]` gains an `AppliedUnverified: ...` line: do not apply again and do not roll back on
   this result alone; keep the journal; re-run `Plan` or `Drift` with a session that can read the permission.
   `PartiallyApplied` and `Failed` (exit 7) still take precedence. Nothing is retried and no rollback starts
-  automatically. The envelope schema (still `schemaVersion` 1.0) gains the status and exit code 8.
-  Consumer impact: a caller that treated exit 0 as success now sees 8 for this case and must handle it; a caller that
-  validates envelopes against a 0.6.0 copy of the schema rejects the new status.
+  automatically. **Envelope schema 2.0** (`m365-provisioning.envelope.v2.schema.json`, `schemaVersion` `"2.0"`) adds
+  the status and exit code 8; envelope schema 1.0 stays byte-for-byte as in 0.6.0, so historical envelopes keep
+  validating and no new value appears under the 1.0 identifier. Consumer impact: a caller that treated exit 0 as
+  success now sees 8 for this case and must handle it; a caller must validate each envelope against the schema of its
+  own `schemaVersion` (integration contract §3a). New `ConvertFrom-M365SetupEnvelope` reads both versions, refuses
+  unknown ones, and never reports `AppliedUnverified` as success.
+- **Export is discovery, not adoption.** `Export-M365ProvisioningConfiguration` writes adoption `ExternallyManaged`
+  (was `AdoptExisting`). A plan never changes or tags an `ExternallyManaged` resource; differences become Drift
+  findings. The management tag on an existing application moved out of `UpdateApplication` into a separate
+  `AdoptApplication` action (tier `Adoption`), proposed only for `AdoptExisting` and applied only with the new
+  `-AllowAdoption` switch. Plans gain `ownership[]` (`ToolkitCreated`, `Adopted`, `ExternallyManaged`, `Unknown`),
+  bound into the digest. Configuration schema 1.0 gains the adoption value `ExternallyManaged` (additive). Consumer
+  impact: a 0.6.0 export re-planned with 0.7.0 still proposes the tag as `AdoptApplication`, which now needs
+  `-AllowAdoption`; a new export proposes nothing.
 
 ### Fixed
 - **StrictMode inside the module.** The module now runs under `Set-StrictMode -Version Latest` (0.6.0 applied it only

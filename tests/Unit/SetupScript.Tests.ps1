@@ -29,7 +29,7 @@ exit $LASTEXITCODE
         }
         [pscustomobject]@{ ExitCode = $code; Envelope = $envelope; Text = $text }
     }
-    $script:envelopeSchema = (Resolve-Path "$PSScriptRoot/../../src/M365.Provisioning/schemas/m365-provisioning.envelope.v1.schema.json").Path
+    $script:envelopeSchema = (Resolve-Path "$PSScriptRoot/../../src/M365.Provisioning/schemas/m365-provisioning.envelope.v2.schema.json").Path
 }
 
 Describe 'Invoke-M365Setup.ps1 exit-code contract' {

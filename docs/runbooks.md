@@ -50,17 +50,23 @@ directory roles the plan needs.
    ./scripts/Invoke-M365Setup.ps1 -Mode Export -TenantId <tenant-id> -Connect `
        -ApplicationAppId <appId> -SiteUrl https://<tenant>.sharepoint.com/sites/<site> -OutputPath ./config/<tenant>.json
    ```
-   The export is validated before it is written. Every resource has `adoption: AdoptExisting`.
-2. **Plan the export unchanged.** Each adopted application normally shows one `UpdateApplication` action, which
-   adds the management tag `m365prov:key:<key>`. Nothing else should change. If anything else appears, stop and
-   investigate before going further.
-3. **Edit the desired state.** You can add a library, a folder, a grant or a permission. Changes are additive:
+
+   The export is validated before it is written. Every resource has `adoption: ExternallyManaged` (0.7.0): export is
+   discovery, not adoption, so the toolkit will not change or tag anything it exported.
+2. **Plan the export unchanged.** It proposes no action. Any difference from the export is reported as Drift for an
+   externally managed resource. If a plan of the unchanged export shows actions, stop and investigate.
+3. **Adopt deliberately, only with the owner's authorization.** For each resource the toolkit should manage, change
+   `adoption` to `AdoptExisting`. The plan then shows one `AdoptApplication` action (tier `Adoption`) that adds the
+   management tag `m365prov:key:<key>`, and records the resource as `Adopted` in `ownership[]`. Review the complete
+   plan (status not `Partial`) and apply it with `-AllowAdoption`. Leave resources another product owns as
+   `ExternallyManaged`.
+4. **Edit the desired state.** You can add a library, a folder, a grant or a permission. Changes are additive:
    - Permissions the configuration does not declare are reported as Drift. They are never removed.
    - Grants higher than desired are reported as Drift. They are never lowered.
    - Column type differences are reported as Drift. They are never changed.
    - An application is never adopted by display name alone. A same-named, untagged application blocks the plan,
      so adopt it explicitly by `appId`.
-4. Plan, approve, apply and verify, as in A.3–A.6.
+5. Plan, approve, apply and verify, as in A.3–A.6.
 
 ## C. OneDrive folder access for an application
 
@@ -78,17 +84,21 @@ directory roles the plan needs.
 ## D. Roll back an apply
 
 1. **Derive the rollback plan.** This is offline and changes nothing:
+
    ```powershell
    ./scripts/Invoke-M365Setup.ps1 -Mode Rollback -JournalPath ./evidence/journal.json
    ```
+
    Exit 6 shows the plan: destructive actions in reverse order, `manual[]` steps, and the rollback digest.
 2. **Approve the rollback digest.** Group deletes are soft deletes and can be restored for 30 days. Deleted
    applications can be restored for 30 days. List, column, permission and folder deletes are permanent.
 3. **Apply.**
+
    ```powershell
    ./scripts/Invoke-M365Setup.ps1 -Mode Rollback -JournalPath ./evidence/journal.json -Connect `
        -PlanDigest <rollback-digest> -Apply -AllowDestructive
    ```
+
    - A folder that has gained content is not deleted. The entry is `Blocked` (`FolderNotEmpty`), and the rollback
      stops there.
    - The binding check runs against the journal's tenant before anything is touched.
@@ -110,11 +120,11 @@ tenant with `environment: Test`.
 **Boundaries.** No new consent, no tenant change, no grant, no apply. The owner signs in and completes MFA; no one
 else and no script does. If anything below would change the tenant, stop instead.
 
-**Roles.** The owner approves the scope, signs in, runs steps 3–6 and keeps the evidence. The toolkit owner-agent
+**Roles.** The owner approves the scope, signs in, runs steps 3-6 and keeps the evidence. The toolkit owner-agent
 prepares the scope file and reads the evidence afterwards. It never signs in.
 
 **One batch.** For a prepared engagement, the owner-agent also writes a local, ignored `config/<run>-run.ps1` that runs
-F0 and F2's validation, F3–F6 and the evidence manifest in one window after a single sign-in. It follows exactly the
+F0 and F2's validation, F3-F6 and the evidence manifest in one window after a single sign-in. It follows exactly the
 steps below; the steps remain the reference.
 
 ### F0. Local checks (no tenant contact)
@@ -132,7 +142,7 @@ Entra admin center → Enterprise applications → *Microsoft Graph Command Line
 these delegated scopes are already granted, by admin consent or by your own user consent:
 
 | Scope | Needed for | If not already granted |
-|---|---|---|
+| --- | --- | --- |
 | `User.Read` | Sign-in; tenant binding | Do not run |
 | `Application.Read.All` | Applications, service principals, requested versus granted | Not requested; those steps are BLOCKED (exit 7) |
 | `Directory.Read.All` | Delegated grants, permission names | Not requested; the permission comparison is incomplete |
@@ -184,7 +194,7 @@ accepting it would create a permission grant.
 A successful sign-in proves nothing about the discovery permissions. Keep four things apart:
 
 | What | Where it comes from | Used for |
-|---|---|---|
+| --- | --- | --- |
 | Configured on the client | Microsoft Graph Command Line Tools declares no fixed permissions; it requests them per sign-in | Nothing |
 | Previously consented | Consent records (not read in B1: `NOT CHECKED`) | Nothing directly |
 | **In the access token** | The token's `scp` claim | **The only input** to `-GrantedScope` |
@@ -208,7 +218,7 @@ $LASTEXITCODE
 ```
 
 | Exit | Meaning | Action |
-|---|---|---|
+| --- | --- | --- |
 | 0 | Every attempted step read successfully. Still check `validationComplete` | Continue |
 | 7 | Some reads failed (usually Authorization) or were not attempted because the token lacks their permission; the others completed | Continue; these are findings, and the run is partial |
 | 2 | The scope file is invalid; nothing was contacted | Fix F2 |

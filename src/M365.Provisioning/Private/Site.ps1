@@ -294,7 +294,7 @@ function New-M365TkSitePlan {
     $result = @{ Actions = $actions; Findings = $findings }
 
     $liveSite = Get-M365TkSiteByUrl -Url $Site.url
-    if (-not $liveSite -and $Site.adoption -eq 'AdoptExisting') {
+    if (-not $liveSite -and $Site.adoption -in 'AdoptExisting', 'ExternallyManaged') {
         $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "No site exists at $($Site.url)." -Resolution 'Correct the URL, or use adoption CreateIfMissing with a create block.'))
         return $result
     }

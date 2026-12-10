@@ -9,6 +9,7 @@ function Invoke-M365ProvisioningPlan {
     session permissions, or a missing tier switch also stop the run before any write:
       AdminConsent    -> -AllowAdminConsent       PermissionGrant -> -AllowPermissionGrant
       beta endpoints  -> -AllowBeta               Destructive     -> never (use Invoke-M365ProvisioningRollback)
+      Adoption        -> -AllowAdoption (0.7.0: adds the management tag to an existing resource declared AdoptExisting)
     Actions run in plan order with ShouldProcess; the first failure stops the run. The journal (written to
     -JournalPath on every outcome) records each action with the resolved request needed to roll it back.
     .EXAMPLE
@@ -25,6 +26,7 @@ function Invoke-M365ProvisioningPlan {
         [switch]$AllowAdminConsent,
         [switch]$AllowPermissionGrant,
         [switch]$AllowBeta,
+        [switch]$AllowAdoption,
         [string]$JournalPath
     )
 
@@ -57,6 +59,7 @@ function Invoke-M365ProvisioningPlan {
         if ('AdminConsent' -in $tiers -and -not $AllowAdminConsent) { $reasons.Add('AdminConsent actions require -AllowAdminConsent.') }
         if ('PermissionGrant' -in $tiers -and -not $AllowPermissionGrant) { $reasons.Add('PermissionGrant actions require -AllowPermissionGrant.') }
         if ('Destructive' -in $tiers) { $reasons.Add('Destructive actions are never applied from a plan.') }
+        if ('Adoption' -in $tiers -and -not $AllowAdoption) { $reasons.Add('Adoption actions (management tag on an existing resource) require -AllowAdoption.') }
         if (@($plan.actions | Where-Object beta).Count -and -not $AllowBeta) { $reasons.Add('Actions on Microsoft Graph beta endpoints require -AllowBeta.') }
         if (-not $Apply -and -not $WhatIfPreference) { $reasons.Add('ApplyNotRequested: pass -Apply to change the tenant, or -WhatIf to preview.') }
         if ($reasons.Count) { $status = 'AuthorizationRequired' }

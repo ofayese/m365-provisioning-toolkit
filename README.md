@@ -69,7 +69,8 @@ described under [License](#license) at the end of this file.
 | One endpoint-level read-permission map for preflight and execution (`Get-M365ReadCapability`); permission write classification | Implemented (0.6.0) |
 | Partial export and `Partial` plans that Apply refuses; drive-derived site identity; coverage record | Implemented (0.6.0); first live run partial (see `docs/b1-tenant-validation.md`) |
 | StrictMode-safe entry scripts; `verificationSummary` and `VerificationInconclusive` in journals | Implemented (0.6.0, audit) |
-| StrictMode inside the module; unconfirmed writes exit 8 (`AppliedUnverified`, contract 2.0) | Implemented (0.7.0) |
+| StrictMode inside the module; unconfirmed writes exit 8 (`AppliedUnverified`, contract 2.0, envelope schema 2.0; 1.0 kept) | Implemented (0.7.0) |
+| Ownership records; export as `ExternallyManaged`; management tags on existing resources only via `AdoptApplication` with `-AllowAdoption` | Implemented (0.7.0), tested offline |
 | Live mutation testing | Not performed: no operational-tenant mutation is authorized |
 | Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
 | Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |
@@ -95,8 +96,10 @@ Provenance of the code adapted from `m365-collaboration-automation` is recorded 
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`), from 2026-12-10 and version 0.7.0
-onward. See [NOTICE](NOTICE). Portions adapted from `itechdc/m365-collaboration-automation` are included under their
-author's authorization ([PROVENANCE.md](PROVENANCE.md)). Dependencies such as PowerShell and the Microsoft Graph
+onward, except the portions adapted from `itechdc/m365-collaboration-automation`. Those keep their existing notice
+"(c) ITECH Development Charities. All rights reserved." and are redistributed under their author's authorization; they
+are not relicensed under Apache-2.0 until the owner confirms who legally holds their rights ([NOTICE](NOTICE),
+[PROVENANCE.md](PROVENANCE.md)). Packages built while that is open are internal candidates, not public releases. Dependencies such as PowerShell and the Microsoft Graph
 PowerShell SDK are not included and keep their own terms ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 Portable packages built before this change (0.2.0 to 0.6.0) contain no license file.
 

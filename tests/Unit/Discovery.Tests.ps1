@@ -48,7 +48,9 @@ Describe 'Read-only discovery, state, export and drift' {
             $null = Export-M365ProvisioningConfiguration -TenantId $global:TkTenant -ApplicationAppId '22222222-2222-2222-2222-222222222222' -SiteUrl 'https://contoso.sharepoint.com/sites/finance' -OutputPath $out
             @(Test-M365ProvisioningConfiguration -Path $out | Where-Object status -eq 'FAIL') | Should -BeNullOrEmpty
             $exported = Get-Content -LiteralPath $out -Raw | ConvertFrom-Json -AsHashtable
-            $exported.applications[0].adoption | Should -Be 'AdoptExisting'
+            # 0.7.0: export is discovery, not adoption.
+            $exported.applications[0].adoption | Should -Be 'ExternallyManaged'
+            $exported.sites[0].adoption | Should -Be 'ExternallyManaged'
             $exported.sites[0].applicationGrants[0].applicationKey | Should -Be $exported.applications[0].key
             (New-M365ProvisioningPlan -Path $out).status | Should -Be 'NoChanges'
         }

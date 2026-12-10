@@ -12,7 +12,7 @@ Modes:
   Drift        Read-only drift detection.
   Export       Read-only brownfield export of -ApplicationAppId / -SiteUrl to -OutputPath.
   Apply        Re-plans, then applies only with -Apply and -PlanDigest equal to the approved digest, plus the tier
-               switches the plan needs (-AllowAdminConsent, -AllowPermissionGrant, -AllowBeta).
+               switches the plan needs (-AllowAdminConsent, -AllowPermissionGrant, -AllowBeta, -AllowAdoption).
   Rollback     Applies the rollback derived from -JournalPath, only with -Apply, -AllowDestructive and -PlanDigest
                equal to the approved rollback digest (shown by running Rollback without -Apply).
 
@@ -45,6 +45,7 @@ param(
     [switch]$AllowAdminConsent,
     [switch]$AllowPermissionGrant,
     [switch]$AllowBeta,
+    [switch]$AllowAdoption,
     [switch]$AllowDestructive,
     [switch]$TestSession,
     [switch]$Connect,
@@ -68,7 +69,7 @@ $message = $null
 function Write-SetupEnvelope {
     param([string]$Status, $Data, [string]$Message, [switch]$Quiet)
     $envelope = [ordered]@{
-        schemaVersion = '1.0'
+        schemaVersion = '2.0'
         tool          = 'M365.Provisioning'
         toolVersion   = "$((Get-Module M365.Provisioning).Version)"
         mode          = $Mode
@@ -154,6 +155,7 @@ try {
             $applyArgs = @{
                 Path = $ConfigurationPath; ExpectedPlanDigest = $PlanDigest; Apply = $Apply
                 AllowAdminConsent = $AllowAdminConsent; AllowPermissionGrant = $AllowPermissionGrant; AllowBeta = $AllowBeta
+                AllowAdoption = $AllowAdoption
                 Confirm = $false
             }
             if ($JournalPath) { $applyArgs.JournalPath = $JournalPath }
