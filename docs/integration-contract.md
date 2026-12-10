@@ -23,6 +23,10 @@ pwsh -NoProfile -File scripts/Invoke-M365Setup.ps1 -Mode <Mode> [options]
 The script writes exactly one JSON envelope to stdout. With `-OutputPath`, it also writes the envelope to that
 file. `-Quiet` suppresses stdout. The process exit code always equals the envelope's `exitCode`.
 
+(1.5) Both scripts (`Invoke-M365Setup.ps1`, `Invoke-M365ReadOnlyValidation.ps1`) run under
+`Set-StrictMode -Version Latest`, and their tests run them that way, so a caller that uses StrictMode gets the same
+behavior. Module functions run in the module's own scope and are not affected by a caller's StrictMode.
+
 | Mode | Contacts Microsoft 365 | Changes the tenant | Required options |
 |---|---|---|---|
 | `Validate` | no | no | `-ConfigurationPath` |
@@ -111,7 +115,13 @@ A **check** is `{ check, status, message, value }`, where `status` is one of `PA
 | `Destructive` | Only in rollback plans | `-AllowDestructive` |
 
 **Journal** (`kind: "journal"`). Fields: `correlationId`, `tenantId`, `planDigest`, `status`, `reasons[]`,
-`checks[]`, `entries[]` and `plan`.
+(1.5) `verificationSummary`, `checks[]`, `entries[]` and `plan`. The rollback journal (`kind: "rollbackJournal"`)
+carries the same `verificationSummary`.
+- (1.5) `verificationSummary { checked, verified, inconclusive, failed, unconfirmedActions[] }` counts the post-write
+  verifications in `entries[]`. `status: "Succeeded"` (exit 0) means Graph accepted every write; it confirms a grant
+  only when `inconclusive` is 0. When `inconclusive` > 0, `reasons[]` also holds one
+  `VerificationInconclusive: ...` line naming the unconfirmed action IDs, and the setup envelope's `message` carries it.
+  A consumer must not report such a run as verified on its exit code alone. The exit code is unchanged (additive).
 - Each entry has `actionId`, `operation`, `status` (`Succeeded` | `Failed` | `Blocked` | `NotRun` | `WhatIf`),
   `uri`, `resultId`, `rollback` (with IDs already resolved), `verification` (1.2), `classification` and `message`.
 - `verification` (1.2) is set on grant actions. After `CreateApplicationGrant` or `UpdateApplicationGrant` it is

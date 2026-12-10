@@ -44,6 +44,25 @@ replaced on any consumer.
 - `OneDriveState` with folders produces one step for the user's OneDrive and one per folder (previously one per
   folder). A folder step whose OneDrive did not resolve is `Blocked` (`DependencyNotMet`).
 
+### Fixed (administrative error-handling audit, before packaging)
+- **The read-only runner failed under a StrictMode caller.** Optional scope properties (`libraries`, `folders`,
+  `pending`, `expectedIdentities`, ...) and member enumeration over empty lists threw, which produced exit 1
+  (`UnexpectedError`) in 16 of 78 script scenarios, and a partial export's absent `sites` key failed the export
+  step. The scope is now normalized once after schema validation (every optional property gets an explicit
+  default), empty lists are enumerated with `ForEach-Object`, and a partial export is read by key. Both entry
+  scripts now declare `Set-StrictMode -Version Latest`, so the existing suite tests them that way.
+- A failure while evaluating dispositions ended the runner before `validation.json` was written. The record is now
+  always written, with `validationComplete: false`, status `UnexpectedError` and exit 1.
+- The record's `capability[]` did not apply the own-OneDrive rule that preflight and the `OneDriveState` steps use,
+  so with `Files.Read` alone the record and preflight would disagree. It now does.
+
+### Added (contract 1.5, additive)
+- Journal and rollback journal `verificationSummary { checked, verified, inconclusive, failed, unconfirmedActions[] }`
+  and a `VerificationInconclusive` reason when an accepted write could not be read back. The status and exit code are
+  unchanged: `Succeeded` means accepted, and it confirms grants only when `inconclusive` is 0.
+- Regression tests: a 403 on the first write produces `Failed`, no `Succeeded` entry, no rollback, one write call
+  and a `Failed` journal; inconclusive and verified summaries; both entry scripts declare StrictMode.
+
 ## 0.5.0 — unreleased (local branch `feature/foundation`)
 
 Integration contract 1.4 (additive). Configuration and envelope schemas are unchanged; the validation-scope schema

@@ -67,6 +67,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# A missing property or variable is an error here, as under a strict caller; the suite runs with it.
+Set-StrictMode -Version Latest
 $started = [DateTime]::UtcNow
 $correlationId = [guid]::NewGuid().ToString()
 $steps = [Collections.Generic.List[object]]::new()
@@ -125,7 +127,7 @@ function Get-ValidationDisposition {
             $pendingItem = @{ applications = 'ApplicationState'; sites = 'SiteState'; siteFolders = 'LibraryFolder'; oneDriveFolders = 'OneDriveFolder' }["$($item.category)"]
             & $add $pendingItem "$($item.name)" 'BLOCKED' "Identifier not supplied: $($item.reason)" $null
         }
-        foreach ($site in @($Scope.sites | Where-Object { $_ -and -not @($_.folders | Where-Object { $_ }).Count -and -not @($_.libraries.folders | Where-Object { $_ }).Count })) {
+        foreach ($site in @($Scope.sites | Where-Object { $_ -and -not @($_.folders | Where-Object { $_ }).Count -and -not @($_.libraries | Where-Object { $_ } | ForEach-Object { $_.folders } | Where-Object { $_ }).Count })) {
             & $add 'LibraryFolder' "$($site.url)" 'BLOCKED' 'The scope lists no approved folder paths for this site (library name and exact folder paths not supplied); no folder was read.' $null
         }
         foreach ($step in @($Record.steps)) {
@@ -216,7 +218,7 @@ function Get-ValidationCoverage {
         notChecked             = & $list 'NOT CHECKED'
         inconclusive           = & $list 'INCONCLUSIVE'
         unsupported            = @($rows | Where-Object disposition -eq 'UNSUPPORTED' | ForEach-Object { $_.item })
-        missingPrerequisites   = @($Record.capability | Where-Object { $_.satisfied -eq $false } | ForEach-Object { [ordered]@{ operation = $_.operation; missing = $_.missing } })
+        missingPrerequisites   = @($Record.capability | Where-Object { $_ -and $_.satisfied -eq $false } | ForEach-Object { [ordered]@{ operation = $_.operation; missing = $_.missing } })
         siteConfigurationNotDiscovered = @($Scope.sites | Where-Object { $_ -and $_.url -notin $siteRead } | ForEach-Object {
                 [ordered]@{ site = $_.url; fields = @('site metadata', 'lists and libraries', 'columns', 'site and library application grants'); note = 'An approved drive read by ID does not establish the site configuration.' }
             })
@@ -230,10 +232,43 @@ function Get-ValidationCoverage {
     }
 }
 
+function ConvertTo-NormalizedScope {
+    <#
+    Gives every optional property of the validation-scope 1.0 schema an explicit default (empty list or $null), so
+    the rest of the script reads the scope safely under StrictMode, where a missing property throws. Applied once,
+    after schema validation; required properties are left as they are.
+    #>
+    param([Parameter(Mandatory)][Collections.IDictionary]$Scope)
+    $fill = {
+        param([Collections.IDictionary]$Node, [hashtable]$Defaults)
+        foreach ($key in $Defaults.Keys) { if (-not $Node.Contains($key)) { $Node[$key] = $Defaults[$key] } }
+    }
+    & $fill $Scope @{ applications = @(); sites = @(); oneDrive = @(); pending = @(); expectedIdentities = $null; exportAndPlan = $null; verifiedDomain = $null; description = $null }
+    if ($Scope.approval -is [Collections.IDictionary]) { & $fill $Scope.approval @{ reference = $null } }
+    foreach ($site in @($Scope.sites | Where-Object { $_ })) {
+        & $fill $site @{ folders = @(); libraries = @() }
+        foreach ($library in @($site.libraries | Where-Object { $_ })) { & $fill $library @{ expectedName = $null; folders = @() } }
+    }
+    foreach ($drive in @($Scope.oneDrive | Where-Object { $_ })) { & $fill $drive @{ folders = @() } }
+    if ($Scope.expectedIdentities -is [Collections.IDictionary]) {
+        $expected = $Scope.expectedIdentities
+        & $fill $expected @{ applications = $null; sites = $null; oneDrive = $null }
+        foreach ($entry in @(Get-ObjectProperty $expected.applications)) { & $fill $entry.Value @{ responsibilities = @() } }
+        foreach ($entry in @(Get-ObjectProperty $expected.sites)) { & $fill $entry.Value @{ siteId = $null; driveIds = @() } }
+        foreach ($entry in @(Get-ObjectProperty $expected.oneDrive)) { & $fill $entry.Value @{ driveId = $null; folderItemIds = $null } }
+    }
+    $Scope
+}
+
 function Get-ObjectProperty {
-    # The properties of a JSON object, or nothing when the object is absent.
+    # The name/value pairs of a JSON object (dictionary or object), or nothing when the object is absent.
     param($InputObject)
-    if ($null -ne $InputObject) { @($InputObject.PSObject.Properties) }
+    if ($null -eq $InputObject) { return }
+    if ($InputObject -is [Collections.IDictionary]) {
+        foreach ($key in $InputObject.Keys) { [pscustomobject]@{ Name = "$key"; Value = $InputObject[$key] } }
+        return
+    }
+    @($InputObject.PSObject.Properties)
 }
 
 function Get-IdentityDisposition {
@@ -370,7 +405,8 @@ try {
     $valid = $false
     try { $valid = Test-Json -Json $scopeJson -SchemaFile $schema -ErrorAction Stop } catch { $valid = $false }
     if (-not $valid) { throw [ArgumentException]::new('The scope file does not match the validation-scope 1.0 schema.') }
-    $scope = $scopeJson | ConvertFrom-Json
+    # Dictionaries with every optional property present, so the scope reads safely under StrictMode.
+    $scope = ConvertTo-NormalizedScope -Scope ($scopeJson | ConvertFrom-Json -AsHashtable)
     $null = New-Item -ItemType Directory -Path $OutputDirectory -Force
     $record.scope = [ordered]@{
         tenantId = $scope.tenantId; verifiedDomain = $scope.verifiedDomain; approval = $scope.approval
@@ -391,7 +427,9 @@ try {
 
         # (0.6.0) The same capability evaluation the operator sees in preflight, kept in the record.
         if ($null -ne $script:grantedScopeSet) {
-            $record.capability = @(Get-M365ReadCapability -GrantedScope $script:grantedScopeSet | ForEach-Object {
+            # Same own-OneDrive rule as preflight and as each OneDriveState step: the signed-in account owns an approved OneDrive.
+            $ownsApproved = [bool]($SignedInUserPrincipalName -and @($scope.oneDrive | Where-Object { $_ -and $_.userPrincipalName -ieq $SignedInUserPrincipalName }).Count)
+            $record.capability = @(Get-M365ReadCapability -GrantedScope $script:grantedScopeSet -OwnOneDrive:$ownsApproved | ForEach-Object {
                     [ordered]@{ operation = $_.operation; satisfied = $_.satisfied; missing = @($_.missing | ForEach-Object { [ordered]@{ endpoint = $_.endpoint; anyOf = $_.anyOf } }) }
                 })
         }
@@ -443,7 +481,7 @@ try {
             }
             $exportArgs = @{ TenantId = $scope.tenantId; OutputPath = $exportPath }
             if ('ExportApplications' -in $exportOperations) { $exportArgs.ApplicationAppId = @($scope.applications | Where-Object { $_ }) }
-            if ('ExportSites' -in $exportOperations) { $exportArgs.SiteUrl = @($scope.sites.url | Where-Object { $_ }) }
+            if ('ExportSites' -in $exportOperations) { $exportArgs.SiteUrl = @($scope.sites | Where-Object { $_ } | ForEach-Object { $_.url }) }
             if ($excluded.Count) { $exportArgs.ExcludedCategory = $excluded }
             $target = 'approved ' + ((@('applications', 'sites') | Where-Object { ($_ -eq 'applications' -and $hasApps) -or ($_ -eq 'sites' -and $hasSites) }) -join ' and ')
             # Nothing readable: the step is blocked on the union of what each category lacks.
@@ -452,7 +490,7 @@ try {
                 $config = Export-M365ProvisioningConfiguration @exportArgs
                 $record.files.export = $exportPath
                 [ordered]@{
-                    applications = @($config.applications).Count; sites = @($config.sites).Count
+                    applications = @($config['applications'] | Where-Object { $_ }).Count; sites = @($config['sites'] | Where-Object { $_ }).Count
                     coverage = $(if ($config.Contains('coverage')) { $config.coverage } else { [ordered]@{ complete = $true; excluded = @() } })
                 }
             }
@@ -498,14 +536,23 @@ if (Get-Command Get-M365ProvisioningRequestAudit -ErrorAction SilentlyContinue) 
 }
 
 if ($record.scope) {
-    $record.dispositions = Get-ValidationDisposition -Record $record -Scope $scope
-    $counts = [ordered]@{}
-    foreach ($name in 'PASS', 'FAIL', 'BLOCKED', 'NOT CHECKED', 'UNSUPPORTED', 'INCONCLUSIVE') { $counts[$name] = @($record.dispositions | Where-Object disposition -eq $name).Count }
-    $record.dispositionCounts = $counts
-    # Complete only when nothing is FAIL, BLOCKED or INCONCLUSIVE. NOT CHECKED and UNSUPPORTED rows are declared
-    # exclusions of this run (for example site grants without Sites.FullControl.All) and stay listed.
-    $record.validationComplete = ($record.exitCode -eq 0) -and -not ($counts.FAIL + $counts.BLOCKED + $counts.INCONCLUSIVE)
-    $record.coverage = Get-ValidationCoverage -Record $record -Scope $scope
+    try {
+        $record.dispositions = Get-ValidationDisposition -Record $record -Scope $scope
+        $counts = [ordered]@{}
+        foreach ($name in 'PASS', 'FAIL', 'BLOCKED', 'NOT CHECKED', 'UNSUPPORTED', 'INCONCLUSIVE') { $counts[$name] = @($record.dispositions | Where-Object disposition -eq $name).Count }
+        $record.dispositionCounts = $counts
+        # Complete only when nothing is FAIL, BLOCKED or INCONCLUSIVE. NOT CHECKED and UNSUPPORTED rows are declared
+        # exclusions of this run (for example site grants without Sites.FullControl.All) and stay listed.
+        $record.validationComplete = ($record.exitCode -eq 0) -and -not ($counts.FAIL + $counts.BLOCKED + $counts.INCONCLUSIVE)
+        $record.coverage = Get-ValidationCoverage -Record $record -Scope $scope
+    }
+    catch {
+        # The evaluation failed: the record is still written, never complete, and the run exits 1.
+        $record.validationComplete = $false
+        if ($record.status -ne 'MutationDetected') { $record.status = 'UnexpectedError' }
+        $record.exitCode = 1
+        $record.message = "Evaluating the dispositions failed ($($_.Exception.GetType().Name): $($_.Exception.Message)). $($record.message)".Trim()
+    }
 }
 
 Write-ValidationRecord -Record $record -Directory $OutputDirectory -NoOutput:$Quiet

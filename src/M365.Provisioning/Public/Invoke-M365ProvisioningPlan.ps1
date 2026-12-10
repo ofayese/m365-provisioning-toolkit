@@ -79,6 +79,7 @@ function Invoke-M365ProvisioningPlan {
         finally { $script:M365TkWriteGate = $null }
         $status = Get-M365TkRunStatus -Journal $journal
     }
+    $verificationSummary = Get-M365TkVerificationSummary -Journal $journal -Reasons $reasons
 
     $result = [pscustomobject][ordered]@{
         kind          = 'journal'
@@ -89,6 +90,7 @@ function Invoke-M365ProvisioningPlan {
         planDigest    = $plan.digest
         status        = $status
         reasons       = $reasons.ToArray()
+        verificationSummary = $verificationSummary
         checks        = $checks.ToArray()
         startedUtc    = $started
         completedUtc  = [DateTime]::UtcNow.ToString('o')

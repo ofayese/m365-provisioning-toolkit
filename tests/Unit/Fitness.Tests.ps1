@@ -104,6 +104,13 @@ Describe 'Fitness: defect classes found while building this toolkit' {
         @($hits) | Should -BeNullOrEmpty
     }
 
+    It 'runs both entry scripts under StrictMode, so their tests prove strict-caller safety (0.6.0)' {
+        foreach ($name in 'Invoke-M365Setup.ps1', 'Invoke-M365ReadOnlyValidation.ps1') {
+            $text = Get-Content -LiteralPath (Join-Path $script:root "scripts/$name") -Raw
+            $text | Should -Match '(?m)^Set-StrictMode -Version Latest\s*$' -Because "$name must fail on a missing property or variable"
+        }
+    }
+
     It 'never wraps paged results in a single-element array (comma operator on -All output)' {
         $graph = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'Private/Graph.ps1') -Raw
         $graph | Should -Not -Match '(?m)^\s*,\s*\$items'

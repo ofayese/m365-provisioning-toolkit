@@ -88,6 +88,26 @@ Describe 'Apply authorization' {
         @($result.entries[($after + 1)..(@($result.entries).Count - 1)].status | Sort-Object -Unique) | Should -Be 'NotRun'
     }
 
+    It 'never reports success when the first write is refused with 403 (0.6.0 audit)' {
+        Add-TkRoute -Method POST -Pattern '.' -Status 403
+        Add-TkRoute -Method PATCH -Pattern '.' -Status 403
+        $journal = Join-Path ([IO.Path]::GetTempPath()) ("m365prov-403-{0}.json" -f [guid]::NewGuid().ToString('N'))
+        try {
+            $result = Invoke-M365ProvisioningPlan @script:full -Apply -JournalPath $journal
+            $result.status | Should -Be 'Failed'
+            @($result.entries | Where-Object status -eq 'Succeeded') | Should -BeNullOrEmpty
+            $first = @($result.entries)[0]
+            $first.status | Should -Be 'Failed'
+            $first.classification | Should -Be 'Authorization'
+            $first.verification | Should -BeNullOrEmpty
+            $first.rollback | Should -BeNullOrEmpty -Because 'nothing was created, so there is nothing to roll back'
+            @($result.entries | Select-Object -Skip 1 | ForEach-Object { $_.status } | Sort-Object -Unique) | Should -Be 'NotRun'
+            @(Get-TkWriteCall).Count | Should -Be 1 -Because 'a refused write is not retried and stops the run'
+            (Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json).status | Should -Be 'Failed'
+        }
+        finally { Remove-Item -LiteralPath $journal -ErrorAction SilentlyContinue }
+    }
+
     It 'requires -AllowBeta for sites created through the beta endpoint' {
         $config = Get-Content -LiteralPath $script:configPath -Raw | ConvertFrom-Json -AsHashtable
         $config.sites[0].create = @{ kind = 'CommunicationSite'; displayName = 'Records'; ownerUserPrincipalNames = @('records.owner@contoso.onmicrosoft.com') }

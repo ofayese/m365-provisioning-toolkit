@@ -40,8 +40,13 @@ validation procedures. Consumers without a package feed use the local package
 
 ## Capability status (0.6.0)
 
-Every row is TESTED offline against a fake Graph router. Nothing has yet been VERIFIED against a real tenant
-(see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
+Every row is TESTED offline against a fake Graph router. Against a real tenant, only read-only discovery has run:
+two partial 0.5.0 runs on 2026-12-09, with 42 PASS rows each, site configuration BLOCKED and no write. 0.6.0 has
+not run live, and no mutation has run live anywhere (see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
+
+**Repository visibility.** The GitHub repository `ofayese/m365-provisioning-toolkit` is **public**. The license is
+undecided (B2): the absence of a license grants no right to reuse or redistribute this code. See
+[PROVENANCE.md](PROVENANCE.md).
 
 | Capability | Status |
 |---|---|
@@ -61,6 +66,7 @@ Every row is TESTED offline against a fake Graph router. Nothing has yet been VE
 | Approved-identity comparison and per-item pending identifiers; `validationComplete` | Implemented (0.5.0) |
 | One endpoint-level read-permission map for preflight and execution (`Get-M365ReadCapability`); permission write classification | Implemented (0.6.0) |
 | Partial export and `Partial` plans that Apply refuses; drive-derived site identity; coverage record | Implemented (0.6.0); first live run partial (see `docs/b1-tenant-validation.md`) |
+| StrictMode-safe entry scripts; `verificationSummary` and `VerificationInconclusive` in journals | Implemented (0.6.0, audit) |
 | Live mutation testing | Not performed: no operational-tenant mutation is authorized |
 | Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
 | Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |

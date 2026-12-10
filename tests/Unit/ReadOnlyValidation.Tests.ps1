@@ -373,8 +373,13 @@ exit $code
         @($r.Calls | Where-Object uri -match '/drive') | Should -BeNullOrEmpty
         $r = Invoke-Runner -Scope $scope -GrantedScope 'User.Read', 'Files.Read' -SignedIn 'someone.else@contoso.onmicrosoft.com'
         ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Blocked'
+        (@($r.Record.capability | Where-Object operation -eq 'OneDriveState')[0]).satisfied | Should -BeFalse
         $r = Invoke-Runner -Scope $scope -GrantedScope 'User.Read', 'Files.Read' -SignedIn 'Analyst@contoso.onmicrosoft.com'
         ($r.Record.steps | Where-Object step -eq 'OneDriveState').status | Should -Be 'Succeeded'
+        # (0.6.0) The record's capability applies the same own-OneDrive rule as preflight (config/b1-run.ps1) and the step.
+        $preflight = @(Get-M365ReadCapability -GrantedScope 'User.Read', 'Files.Read' -OwnOneDrive | Where-Object operation -eq 'OneDriveState')[0]
+        (@($r.Record.capability | Where-Object operation -eq 'OneDriveState')[0]).satisfied | Should -Be $preflight.satisfied
+        $preflight.satisfied | Should -BeTrue
     }
 
     It 'compares read resources with the approved identities: match PASS, mismatch FAIL, invisible INCONCLUSIVE (0.5.0)' {

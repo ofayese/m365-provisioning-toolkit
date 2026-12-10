@@ -109,6 +109,7 @@ function Invoke-M365ProvisioningRollback {
         finally { $script:M365TkWriteGate = $null }
         $status = Get-M365TkRunStatus -Journal $journal
     }
+    $verificationSummary = Get-M365TkVerificationSummary -Journal $journal -Reasons $reasons
     $result = [pscustomobject][ordered]@{
         kind           = 'rollbackJournal'
         schemaVersion  = $script:M365TkSchemaVersion
@@ -118,6 +119,7 @@ function Invoke-M365ProvisioningRollback {
         rollbackDigest = $rollbackPlan.digest
         status         = $status
         reasons        = $reasons.ToArray()
+        verificationSummary = $verificationSummary
         checks         = $checks.ToArray()
         startedUtc     = $started
         completedUtc   = [DateTime]::UtcNow.ToString('o')

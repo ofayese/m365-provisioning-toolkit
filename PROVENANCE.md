@@ -11,8 +11,15 @@ full file listing at the commit above. The absence of a license grants no redist
 are reserved by the copyright holder. Both repositories are under the same owner account (itechdc), and reuse here
 is internal to that owner. **This repository also carries no license**, and the module manifest says
 "(c) ITECH Development Charities. All rights reserved." Choosing a license, or publishing the toolkit, is an open
-owner decision (B2). Until the owner decides, neither repository and no package built from them is published or
-redistributed. The assessment and the options are below.
+owner decision (B2). The assessment and the options are below.
+
+**Publication state (corrected 2026-12-09).** The statement that neither repository is published is superseded.
+This repository's history up to `6f8af0d` is on the **public** GitHub repository `ofayese/m365-provisioning-toolkit`
+(created 2026-12-09 14:37 UTC; pushes at 14:37 UTC and 2026-12-10 03:51 UTC). It includes the reused and adapted
+items listed below from `itechdc/m365-collaboration-automation`, which has no license. Publication does not license
+anything, and it does not establish that the `ofayese` account may distribute ITECH Development Charities material.
+That authority is `NOT_ESTABLISHED` and belongs to B2. No package is published; no release or tag exists.
+`m365-collaboration-automation` itself was not pushed by this work.
 
 ## Reused and adapted items
 
@@ -23,7 +30,7 @@ redistributed. The assessment and the options are below.
 | `src/M365.Provisioning/Private/Common.ps1` (`New-M365TkCheck`) | `Private/New-M365ValidationResult.ps1` | `85b6b1e03db690b4` | Same parameters and status vocabulary; camelCase output properties for JSON. |
 | `tests/Invoke-CiPesterValidation.ps1` | `tests/Invoke-CiPesterValidation.ps1` | `1601ea8f5d17ca16` | Module path changed; provenance line added. |
 | `tests/Invoke-CiAnalyzerGate.ps1` | `tests/Invoke-CiAnalyzerGate.ps1` | `be5c89ba745a0fe9` | Unchanged except for the provenance line and LF line endings. |
-| `.github/workflows/pester.yml` | `.github/workflows/pester.yml` | `42d902f1acf12b6c` | Unchanged except for the provenance line (pinned action SHAs kept). Not pushed. Not in the package. |
+| `.github/workflows/pester.yml` | `.github/workflows/pester.yml` | `42d902f1acf12b6c` | Unchanged except for the provenance line (pinned action SHAs kept). Pushed with the repository; it ran on both pushes (success). Not in the package. |
 | `.gitignore` | `.gitignore` | `19de7a2e8d4aae6a` | Adapted: JSON configurations, journals and rollback journals are ignored. |
 
 Full SHA-256 values are in `docs/gate-record.json`.
@@ -58,7 +65,7 @@ dependency is installed by whoever runs the toolkit, under that dependency's own
 | Microsoft.Graph.Authentication | Runtime (`Connect-MgGraph`, `Invoke-MgGraphRequest`) | 2.x (tested 2.41.x) | `LicenseUri` = https://aka.ms/devservicesagreement (Microsoft Developer Services Agreement). The GitHub project's own license file was not checked in this cycle | None while not bundled. If ever bundled, its terms need review first |
 | Pester | Tests only | 5.7.1, 6.2.0 | Apache-2.0 | None: not bundled |
 | PSScriptAnalyzer | Analyzer gate only | 1.25.0 | License link to the project's LICENSE file (MIT is expected; not verified here) | None: not bundled |
-| actions/checkout, actions/upload-artifact | CI workflow (not pushed, not run) | Pinned commit SHAs | GitHub Actions' own licenses | None: referenced, not copied |
+| actions/checkout, actions/upload-artifact | CI workflow (pushed; ran on GitHub Actions) | Pinned commit SHAs | GitHub Actions' own licenses | None: referenced, not copied |
 
 ## Unresolved before any redistribution
 

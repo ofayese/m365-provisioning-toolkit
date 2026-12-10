@@ -80,6 +80,20 @@ Describe 'Post-grant and revocation verification' {
         $applied = Invoke-TkApply
         $applied.status | Should -Be 'Succeeded'
         @($applied.entries | Where-Object operation -eq 'CreateApplicationGrant' | ForEach-Object { $_.verification.status } | Sort-Object -Unique) | Should -Be 'Inconclusive'
+        # (0.6.0) Accepted is not confirmed: the run says so outside the entries, not only inside them.
+        $applied.verificationSummary.inconclusive | Should -Be 2
+        $applied.verificationSummary.verified | Should -Be 0
+        @($applied.verificationSummary.unconfirmedActions).Count | Should -Be 2
+        @($applied.reasons | Where-Object { $_ -match '^VerificationInconclusive: 2 ' }).Count | Should -Be 1
+        (Get-Content -LiteralPath $script:journalPath -Raw | ConvertFrom-Json).verificationSummary.inconclusive | Should -Be 2
+    }
+
+    It 'adds no verification reason when every grant is read back as Verified (0.6.0)' {
+        $applied = Invoke-TkApply
+        $applied.verificationSummary.checked | Should -Be 2
+        $applied.verificationSummary.verified | Should -Be 2
+        $applied.verificationSummary.inconclusive | Should -Be 0
+        @($applied.reasons | Where-Object { $_ -match 'VerificationInconclusive' }) | Should -BeNullOrEmpty
     }
 
     It 'confirms a rolled-back grant is gone' {

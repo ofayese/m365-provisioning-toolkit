@@ -51,6 +51,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# A missing property or variable is an error here, as under a strict caller; the suite runs with it.
+Set-StrictMode -Version Latest
 $exitCodes = [ordered]@{
     Succeeded = 0; NoChanges = 0; WhatIf = 0; UnexpectedError = 1; InvalidConfiguration = 2; PreconditionFailed = 3
     ChangesPending = 4; DriftDetected = 4; Blocked = 5; AuthorizationRequired = 6; PartiallyApplied = 7; Failed = 7
@@ -142,7 +144,7 @@ try {
         'Export' {
             if (-not $TenantId -or -not $OutputPath) { throw [ArgumentException]::new('Export needs -TenantId and -OutputPath.') }
             $config = Export-M365ProvisioningConfiguration -TenantId $TenantId -ApplicationAppId $ApplicationAppId -SiteUrl $SiteUrl -OutputPath $OutputPath
-            $data = [ordered]@{ outputPath = $OutputPath; applications = @($config.applications).Count; sites = @($config.sites).Count }
+            $data = [ordered]@{ outputPath = $OutputPath; applications = @($config['applications'] | Where-Object { $_ }).Count; sites = @($config['sites'] | Where-Object { $_ }).Count }
             $status = 'Succeeded'
         }
         'Apply' {

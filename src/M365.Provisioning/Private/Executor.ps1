@@ -312,6 +312,29 @@ function Get-M365TkRunStatus {
     'Succeeded'
 }
 
+function Get-M365TkVerificationSummary {
+    <#
+    (0.6.0) Post-write verification across a journal: counts per verification status and the actions whose write was
+    accepted but not confirmed (Inconclusive). A Succeeded entry means Graph accepted the write; only 'Verified'
+    confirms it. Adds a VerificationInconclusive reason when any confirmation is missing, so the run is never
+    reported as confirmed on its exit code alone.
+    #>
+    param($Journal, [Collections.Generic.List[string]]$Reasons)
+    $checked = @(@($Journal) | Where-Object { $_ -and $_.verification })
+    $summary = [ordered]@{ checked = $checked.Count; verified = 0; inconclusive = 0; failed = 0; unconfirmedActions = @() }
+    foreach ($entry in $checked) {
+        switch ("$($entry.verification.status)") {
+            'Verified' { $summary.verified++ }
+            'Inconclusive' { $summary.inconclusive++; $summary.unconfirmedActions += "$($entry.actionId)" }
+            default { $summary.failed++ }
+        }
+    }
+    if ($summary.inconclusive -and $null -ne $Reasons) {
+        $Reasons.Add("VerificationInconclusive: $($summary.inconclusive) accepted write(s) could not be read back by this session ($($summary.unconfirmedActions -join ', ')); they are not confirmed. Confirm them with a session that can read the permission, or with the consumer's runtime probe.")
+    }
+    $summary
+}
+
 function Write-M365TkJournal {
     param([Parameter(Mandatory)]$Document, [string]$Path)
     if (-not $Path) { return }
