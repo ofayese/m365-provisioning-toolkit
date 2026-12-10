@@ -22,6 +22,10 @@ function Import-M365ProvisioningConfiguration {
 
     $config = $Json | ConvertFrom-Json -AsHashtable -Depth 50
     $config.Remove('$schema')
-    $config['_meta'] = [ordered]@{ digest = Get-M365TkDigest -InputObject $config; checks = $checks }
+    # The digest covers the document as written; optional properties are filled afterwards (0.7.0), so the digest
+    # of an unchanged configuration is the same as in 0.6.0.
+    $digest = Get-M365TkDigest -InputObject $config
+    $config = ConvertTo-M365TkNormalizedConfiguration -Configuration $config
+    $config['_meta'] = [ordered]@{ digest = $digest; checks = $checks }
     $config
 }

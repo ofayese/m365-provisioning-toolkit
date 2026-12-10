@@ -41,13 +41,13 @@ function Resolve-M365TkGrantIdentity {
 function ConvertTo-M365TkApplicationGrant {
     # The application grants in one permission object, with roles (read individually when the list omits them).
     param([Parameter(Mandatory)]$Permission, [Parameter(Mandatory)][string]$PermissionsUri)
-    $identities = @($Permission.grantedToIdentitiesV2) + @($Permission.grantedToIdentities) + @($Permission.grantedToV2) + @($Permission.grantedTo) | Where-Object { $_ }
-    $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
+    $identities = @(Get-M365TkMember $Permission 'grantedToIdentitiesV2') + @(Get-M365TkMember $Permission 'grantedToIdentities') + @(Get-M365TkMember $Permission 'grantedToV2') + @(Get-M365TkMember $Permission 'grantedTo') | Where-Object { $_ }
+    $appIds = @($identities | ForEach-Object { "$(Get-M365TkMember $_ 'application', 'id')".ToLowerInvariant() } | Where-Object { $_ } | Sort-Object -Unique)
     if (-not $appIds) { return }
-    $roles = @($Permission.roles)
-    if (-not $roles) { $roles = @((Invoke-M365TkGraphRequest -Uri "$PermissionsUri/$($Permission.id)").roles) }
+    $roles = @(Get-M365TkMember $Permission 'roles' | Where-Object { $_ })
+    if (-not $roles) { $roles = @(Get-M365TkMember (Invoke-M365TkGraphRequest -Uri "$PermissionsUri/$($Permission.id)") 'roles' | Where-Object { $_ }) }
     foreach ($appId in $appIds) {
-        $name = @($identities | Where-Object { "$($_.application.id)" -ieq $appId } | ForEach-Object { "$($_.application.displayName)" } | Where-Object { $_ }) | Select-Object -First 1
+        $name = @($identities | Where-Object { "$(Get-M365TkMember $_ 'application', 'id')" -ieq $appId } | ForEach-Object { "$(Get-M365TkMember $_ 'application', 'displayName')" } | Where-Object { $_ }) | Select-Object -First 1
         [pscustomobject]@{ Id = "$($Permission.id)"; AppId = $appId; DisplayName = $name; Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
     }
 }
@@ -71,18 +71,18 @@ function Get-M365TkPermissionSummary {
     $linkScopes = [ordered]@{ anonymous = 0; organization = 0; users = 0; existingAccess = 0; other = 0 }
     $inherited = 0
     foreach ($permission in @($Permissions | Where-Object { $_ })) {
-        if ($permission.inheritedFrom) { $inherited++ }
-        if ($permission.link) {
+        if (Get-M365TkMember $permission 'inheritedFrom') { $inherited++ }
+        if (Get-M365TkMember $permission 'link') {
             $byKind.link++
-            $scope = "$($permission.link.scope)"
+            $scope = "$(Get-M365TkMember $permission 'link', 'scope')"
             if ($linkScopes.Contains($scope)) { $linkScopes[$scope]++ } else { $linkScopes.other++ }
             continue
         }
-        $grantee = if ($permission.grantedToV2) { $permission.grantedToV2 } elseif ($permission.grantedTo) { $permission.grantedTo } else { @($permission.grantedToIdentitiesV2 + $permission.grantedToIdentities | Where-Object { $_ })[0] }
+        $grantee = if (Get-M365TkMember $permission 'grantedToV2') { Get-M365TkMember $permission 'grantedToV2' } elseif (Get-M365TkMember $permission 'grantedTo') { Get-M365TkMember $permission 'grantedTo' } else { @(@(Get-M365TkMember $permission 'grantedToIdentitiesV2') + @(Get-M365TkMember $permission 'grantedToIdentities') | Where-Object { $_ }) | Select-Object -First 1 }
         $kind = 'other'
         if ($grantee) {
             foreach ($candidate in 'application', 'siteGroup', 'siteUser', 'group', 'user') {
-                if ($grantee.$candidate) { $kind = $candidate; break }
+                if (Get-M365TkMember $grantee $candidate) { $kind = $candidate; break }
             }
         }
         $byKind[$kind]++
@@ -109,7 +109,7 @@ function Get-M365TkDriveFolderState {
         if ($_.Exception.Data['Classification'] -ne 'Authorization') { throw }
         $note = 'Permissions were not readable by this caller (Authorization).'
     }
-    [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool]$item.folder; webUrl = "$($item.webUrl)"; applicationGrants = $grants; permissionSummary = $summary; notChecked = $note }
+    [pscustomobject][ordered]@{ path = $FolderPath; itemId = "$($item.id)"; isFolder = [bool](Get-M365TkMember $item 'folder'); webUrl = "$(Get-M365TkMember $item 'webUrl')"; applicationGrants = $grants; permissionSummary = $summary; notChecked = $note }
 }
 
 function New-M365TkGrantBody {
@@ -247,7 +247,7 @@ function Add-M365TkFolderPlan {
         $exists = $false
         if ($DriveId -and -not ($parent -and $state[$parent] -eq 'Pending')) {
             $item = Get-M365TkGraphResource -Uri "v1.0/drives/$DriveId/root:/$(ConvertTo-M365TkPathSegment $path)?`$select=id,name,folder"
-            if ($item -and -not $item.folder) {
+            if ($item -and -not (Get-M365TkMember $item 'folder')) {
                 $Findings.Add((New-M365TkFinding -ResourceKey "$Label/$path" -Kind Blocked -Message "'$path' exists but is a file, not a folder." -Resolution 'Rename or move the file, or change the folder path.'))
                 $state[$path] = 'Blocked'
                 continue
@@ -278,7 +278,7 @@ function Add-M365TkFolderPlan {
 
 function Get-M365TkColumnType {
     param($Column)
-    foreach ($type in 'text', 'choice', 'dateTime', 'boolean', 'number') { if ($null -ne $Column.$type) { return $type } }
+    foreach ($type in 'text', 'choice', 'dateTime', 'boolean', 'number') { if ($null -ne (Get-M365TkMember $Column $type)) { return $type } }
     'other'
 }
 
@@ -305,7 +305,7 @@ function New-M365TkSitePlan {
             $group = @(Invoke-M365TkGraphRequest -Uri "v1.0/groups?$groupFilter&`$select=id,displayName,groupTypes" -All) | Select-Object -First 1
             if ($group) {
                 $root = Get-M365TkGraphResource -Uri "v1.0/groups/$($group.id)/sites/root?`$select=id,webUrl"
-                $message = if ($root) { "Group '$($create.mailNickname)' already exists with site $($root.webUrl), not $($Site.url)." } else { "Group '$($create.mailNickname)' already exists but its site is not provisioned yet." }
+                $message = if ($root) { "Group '$($create.mailNickname)' already exists with site $(Get-M365TkMember $root 'webUrl'), not $($Site.url)." } else { "Group '$($create.mailNickname)' already exists but its site is not provisioned yet." }
                 $resolution = if ($root) { 'Set url to the group site URL and adoption to AdoptExisting.' } else { 'Wait for SharePoint to provision the group site, then plan again.' }
                 $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message $message -Resolution $resolution))
                 return $result
@@ -350,8 +350,8 @@ function New-M365TkSitePlan {
         }
     }
     else {
-        $Known[$siteRef] = @{ id = "$($liveSite.id)"; webUrl = "$($liveSite.webUrl)" }
-        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "Site $($liveSite.webUrl) exists."))
+        $Known[$siteRef] = @{ id = "$($liveSite.id)"; webUrl = "$(Get-M365TkMember $liveSite 'webUrl')" }
+        $findings.Add((New-M365TkFinding -ResourceKey $label -Kind NoChange -Message "Site $(Get-M365TkMember $liveSite 'webUrl') exists."))
     }
 
     $siteId = if ($liveSite) { "$($liveSite.id)" } else { "{{$siteRef|id}}" }
@@ -361,8 +361,8 @@ function New-M365TkSitePlan {
     foreach ($library in @($Site.libraries | Where-Object { $_ })) {
         $libLabel = "$label/library:$($library.name)"
         $libRef = "$key/$($library.name)"
-        $match = @($lists | Where-Object { "$($_.displayName)" -ieq $library.name })
-        $existing = @($match | Where-Object { "$($_.list.template)" -eq 'documentLibrary' }) | Select-Object -First 1
+        $match = @($lists | Where-Object { "$(Get-M365TkMember $_ 'displayName')" -ieq $library.name })
+        $existing = @($match | Where-Object { "$(Get-M365TkMember $_ 'list', 'template')" -eq 'documentLibrary' }) | Select-Object -First 1
         if ($match -and -not $existing) {
             $findings.Add((New-M365TkFinding -ResourceKey $libLabel -Kind Blocked -Message "A list named '$($library.name)' exists but is not a document library." -Resolution 'Rename the list or choose another library name.'))
             continue
@@ -385,14 +385,14 @@ function New-M365TkSitePlan {
         $columns = if ($existing) { @(Invoke-M365TkGraphRequest -Uri "v1.0/sites/$siteId/lists/$listId/columns" -All) } else { @() }
         foreach ($column in @($library.columns | Where-Object { $_ })) {
             $colLabel = "$libLabel/column:$($column.name)"
-            $found = @($columns | Where-Object { "$($_.name)" -ieq $column.name }) | Select-Object -First 1
+            $found = @($columns | Where-Object { "$(Get-M365TkMember $_ 'name')" -ieq $column.name }) | Select-Object -First 1
             if ($found) {
                 $type = Get-M365TkColumnType -Column $found
                 if ($type -ne $column.type) {
                     $findings.Add((New-M365TkFinding -ResourceKey $colLabel -Kind Drift -Message "Column '$($column.name)' is $type, desired $($column.type); column types are not changed automatically." -Resolution 'Use a new column name, or change the column deliberately.'))
                 }
                 elseif ($column.type -eq 'choice') {
-                    $missing = @($column.choices | Where-Object { $_ -notin @($found.choice.choices) })
+                    $missing = @($column.choices | Where-Object { $_ -notin @(Get-M365TkMember $found 'choice', 'choices') })
                     $kind = if ($missing) { 'Drift' } else { 'NoChange' }
                     $message = if ($missing) { "Choice column '$($column.name)' lacks choice(s): $($missing -join ', ')." } else { "Column '$($column.name)' matches." }
                     $findings.Add((New-M365TkFinding -ResourceKey $colLabel -Kind $kind -Message $message))

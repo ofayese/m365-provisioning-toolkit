@@ -49,10 +49,15 @@ function Get-M365TkReadRequirement {
     if (@($Configuration.applications).Where({ $_ }).Count) { $names.Add('ReadApplications'); $names.Add('ReadDelegatedGrants') }
     $sites = @($Configuration.sites | Where-Object { $_ })
     if ($sites) { $names.Add('ReadSites') }
-    if (@($sites | Where-Object { $_.create.kind -eq 'GroupTeamSite' }).Count) { $names.Add('ReadGroups') }
-    if (@($sites | Where-Object { $_.create.ownerUserPrincipalNames }).Count) { $names.Add('ReadUsers') }
-    if (@($Configuration.oneDrive | Where-Object { $_ }).Count -or @($sites.libraries.folders | Where-Object { $_ }).Count) { $names.Add('ReadFiles') }
-    $hasGrants = @($sites.applicationGrants) + @($sites.libraries.applicationGrants) + @($sites.libraries.folders.applicationGrants) + @($Configuration.oneDrive.folders.applicationGrants) | Where-Object { $_ }
+    if (@($sites | Where-Object { (Get-M365TkMember $_ 'create', 'kind') -eq 'GroupTeamSite' }).Count) { $names.Add('ReadGroups') }
+    if (@($sites | Where-Object { Get-M365TkMember $_ 'create', 'ownerUserPrincipalNames' }).Count) { $names.Add('ReadUsers') }
+    # Explicit loops, not member enumeration: an empty collection or an absent member is no error under StrictMode.
+    $libraries = @($sites | ForEach-Object { Get-M365TkMember $_ 'libraries' } | Where-Object { $_ })
+    $libraryFolders = @($libraries | ForEach-Object { Get-M365TkMember $_ 'folders' } | Where-Object { $_ })
+    $drives = @($Configuration.oneDrive | Where-Object { $_ })
+    $driveFolders = @($drives | ForEach-Object { Get-M365TkMember $_ 'folders' } | Where-Object { $_ })
+    if ($drives.Count -or $libraryFolders.Count) { $names.Add('ReadFiles') }
+    $hasGrants = @(@($sites) + $libraries + $libraryFolders + $driveFolders | Where-Object { $_ } | ForEach-Object { Get-M365TkMember $_ 'applicationGrants' } | Where-Object { $_ })
     if ($hasGrants) { $names.Add('ReadSelectedGrants') }
     $names
 }

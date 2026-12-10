@@ -22,11 +22,11 @@ function Resolve-M365TkPermission {
     # Maps a permission value (or its ID) to the enabled app role or delegated scope that the resource publishes.
     param([Parameter(Mandatory)]$ResourceServicePrincipal, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][ValidateSet('Scope', 'Role')][string]$Type)
     $candidates = if ($Type -eq 'Role') {
-        @($ResourceServicePrincipal.appRoles | Where-Object { $_.isEnabled -ne $false -and @($_.allowedMemberTypes) -contains 'Application' })
+        @((Get-M365TkMember $ResourceServicePrincipal 'appRoles') | Where-Object { $_ -and (Get-M365TkMember $_ 'isEnabled') -ne $false -and @(Get-M365TkMember $_ 'allowedMemberTypes') -contains 'Application' })
     }
-    else { @($ResourceServicePrincipal.oauth2PermissionScopes | Where-Object { $_.isEnabled -ne $false }) }
-    $match = @($candidates | Where-Object { "$($_.value)" -ceq $Name -or "$($_.id)" -ieq $Name })
-    if ($match.Count -eq 1) { return [pscustomobject]@{ id = "$($match[0].id)"; value = "$($match[0].value)" } }
+    else { @((Get-M365TkMember $ResourceServicePrincipal 'oauth2PermissionScopes') | Where-Object { $_ -and (Get-M365TkMember $_ 'isEnabled') -ne $false }) }
+    $match = @($candidates | Where-Object { "$(Get-M365TkMember $_ 'value')" -ceq $Name -or "$($_.id)" -ieq $Name })
+    if ($match.Count -eq 1) { return [pscustomobject]@{ id = "$($match[0].id)"; value = "$(Get-M365TkMember $match[0] 'value')" } }
     $null
 }
 
@@ -55,25 +55,26 @@ function Get-M365TkApplicationSnapshot {
     $grants = @()
     if ($sp) {
         $assignments = @(Invoke-M365TkGraphRequest -Uri "v1.0/servicePrincipals/$($sp.id)/appRoleAssignments" -All | ForEach-Object {
-                [pscustomobject][ordered]@{ id = "$($_.id)"; resourceId = "$($_.resourceId)"; appRoleId = "$($_.appRoleId)" }
+                [pscustomobject][ordered]@{ id = "$($_.id)"; resourceId = "$(Get-M365TkMember $_ 'resourceId')"; appRoleId = "$(Get-M365TkMember $_ 'appRoleId')" }
             } | Sort-Object resourceId, appRoleId)
         $grantFilter = New-M365TkFilter -Expression "clientId eq $(ConvertTo-M365TkODataString "$($sp.id)")"
         $grants = @(Invoke-M365TkGraphRequest -Uri "v1.0/oauth2PermissionGrants?$grantFilter" -All | ForEach-Object {
                 [pscustomobject][ordered]@{
-                    id = "$($_.id)"; resourceId = "$($_.resourceId)"; consentType = "$($_.consentType)"; principalId = "$($_.principalId)"
-                    scopes = @("$($_.scope)" -split '\s+' | Where-Object { $_ } | Sort-Object -Unique)
+                    id = "$($_.id)"; resourceId = "$(Get-M365TkMember $_ 'resourceId')"; consentType = "$(Get-M365TkMember $_ 'consentType')"; principalId = "$(Get-M365TkMember $_ 'principalId')"
+                    scopes = @("$(Get-M365TkMember $_ 'scope')" -split '\s+' | Where-Object { $_ } | Sort-Object -Unique)
                 }
             } | Sort-Object resourceId, consentType)
     }
 
     $now = [DateTime]::UtcNow
     $credentials = @(
-        foreach ($set in @(@{ Type = 'certificate'; Items = $app.keyCredentials }, @{ Type = 'password'; Items = $app.passwordCredentials })) {
+        foreach ($set in @(@{ Type = 'certificate'; Items = (Get-M365TkMember $app 'keyCredentials') }, @{ Type = 'password'; Items = (Get-M365TkMember $app 'passwordCredentials') })) {
             foreach ($credential in @($set.Items | Where-Object { $_ })) {
-                $end = if ($credential.endDateTime) { ([datetime]$credential.endDateTime).ToUniversalTime() } else { $null }
+                $endText = Get-M365TkMember $credential 'endDateTime'
+                $end = if ($endText) { ([datetime]$endText).ToUniversalTime() } else { $null }
                 $state = if (-not $end) { 'Unknown' } elseif ($end -le $now) { 'Expired' } elseif ($end -le $now.AddDays($CredentialWarningDays)) { 'Expiring' } else { 'Valid' }
                 [pscustomobject][ordered]@{
-                    type = $set.Type; keyId = "$($credential.keyId)"; displayName = "$($credential.displayName)"
+                    type = $set.Type; keyId = "$(Get-M365TkMember $credential 'keyId')"; displayName = "$(Get-M365TkMember $credential 'displayName')"
                     endDateTime = $(if ($end) { $end.ToString('o') } else { $null }); state = $state
                 }
             }
@@ -83,12 +84,12 @@ function Get-M365TkApplicationSnapshot {
         application            = [pscustomobject][ordered]@{
             id                       = "$($app.id)"
             appId                    = "$($app.appId)"
-            displayName              = "$($app.displayName)"
-            signInAudience           = "$($app.signInAudience)"
-            tags                     = @(@($app.tags) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
-            webRedirectUris          = @(@($app.web.redirectUris) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
-            publicClientRedirectUris = @(@($app.publicClient.redirectUris) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
-            requiredResourceAccess   = @(ConvertTo-M365TkResourceAccessList -InputObject $app.requiredResourceAccess)
+            displayName              = "$(Get-M365TkMember $app 'displayName')"
+            signInAudience           = "$(Get-M365TkMember $app 'signInAudience')"
+            tags                     = @(@(Get-M365TkMember $app 'tags') | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
+            webRedirectUris          = @(@(Get-M365TkMember $app 'web', 'redirectUris') | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
+            publicClientRedirectUris = @(@(Get-M365TkMember $app 'publicClient', 'redirectUris') | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object)
+            requiredResourceAccess   = @(ConvertTo-M365TkResourceAccessList -InputObject (Get-M365TkMember $app 'requiredResourceAccess'))
         }
         servicePrincipal       = $(if ($sp) { [pscustomobject][ordered]@{ id = "$($sp.id)"; appId = "$($sp.appId)" } } else { $null })
         appRoleAssignments     = $assignments
@@ -102,9 +103,9 @@ function ConvertTo-M365TkResourceAccessList {
     param($InputObject)
     @($InputObject | Where-Object { $_ } | ForEach-Object {
             [ordered]@{
-                resourceAppId  = "$($_.resourceAppId)".ToLowerInvariant()
-                resourceAccess = @(@($_.resourceAccess) | Where-Object { $_ } | ForEach-Object {
-                        [ordered]@{ id = "$($_.id)".ToLowerInvariant(); type = "$($_.type)" }
+                resourceAppId  = "$(Get-M365TkMember $_ 'resourceAppId')".ToLowerInvariant()
+                resourceAccess = @(@(Get-M365TkMember $_ 'resourceAccess') | Where-Object { $_ } | ForEach-Object {
+                        [ordered]@{ id = "$(Get-M365TkMember $_ 'id')".ToLowerInvariant(); type = "$(Get-M365TkMember $_ 'type')" }
                     } | Sort-Object { $_.type }, { $_.id })
             }
         } | Sort-Object { $_.resourceAppId })
@@ -184,11 +185,11 @@ function New-M365TkApplicationPlan {
             foreach ($name in @($pair.Names | Where-Object { $_ })) {
                 $permission = Resolve-M365TkPermission -ResourceServicePrincipal $resourceSp -Name $name -Type $pair.Type
                 if (-not $permission) {
-                    $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "'$name' is not an enabled $(if ($pair.Type -eq 'Role') { 'application' } else { 'delegated' }) permission of $($resourceSp.displayName)." -Resolution 'Correct the permission name.'))
+                    $findings.Add((New-M365TkFinding -ResourceKey $label -Kind Blocked -Message "'$name' is not an enabled $(if ($pair.Type -eq 'Role') { 'application' } else { 'delegated' }) permission of $(Get-M365TkMember $resourceSp 'displayName')." -Resolution 'Correct the permission name.'))
                     continue
                 }
                 $entries.Add([ordered]@{ id = $permission.id.ToLowerInvariant(); type = $pair.Type })
-                $consents.Add([pscustomobject]@{ Type = $pair.Type; ResourceSpId = "$($resourceSp.id)"; ResourceName = "$($resourceSp.displayName)"; Id = $permission.id.ToLowerInvariant(); Value = $permission.value })
+                $consents.Add([pscustomobject]@{ Type = $pair.Type; ResourceSpId = "$($resourceSp.id)"; ResourceName = "$(Get-M365TkMember $resourceSp 'displayName')"; Id = $permission.id.ToLowerInvariant(); Value = $permission.value })
             }
         }
         if ($entries.Count) { $desiredAccess.Add(@{ resourceAppId = $resourceAppId; resourceAccess = $entries.ToArray() }) }

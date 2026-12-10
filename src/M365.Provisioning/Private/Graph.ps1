@@ -26,7 +26,7 @@ function Get-M365TkHttpStatus {
     if ($response -and $response.Value -and $response.Value.PSObject.Properties['StatusCode']) {
         try { return [int]$response.Value.StatusCode } catch { Write-Debug 'StatusCode was not numeric.' }
     }
-    if ("$($ErrorRecord.ErrorDetails.Message)" -match '(?m)^Status:\s*(\d{3})\b') { return [int]$Matches[1] }
+    if ("$(Get-M365TkMember $ErrorRecord 'ErrorDetails', 'Message')" -match '(?m)^Status:\s*(\d{3})\b') { return [int]$Matches[1] }
     if ("$($exception.Message)" -match 'does not indicate success:\s*(\w+)') {
         try { return [int][Net.HttpStatusCode]$Matches[1] } catch { Write-Debug 'Unrecognized status name.' }
     }
@@ -94,9 +94,9 @@ function Invoke-M365TkGraphRequest {
     for ($page = 1; $next; $page++) {
         if ($page -gt $MaxPages) { throw "GET $Uri exceeded the bound of $MaxPages pages (ResultTooLarge)." }
         $response = Invoke-M365TkGraphSingle -Method GET -Uri $next -Retryable $retryable -RetryCount $RetryCount -RetryIntervalSeconds $RetryIntervalSeconds
-        foreach ($item in @($response.value)) { if ($null -ne $item) { $items.Add($item) } }
+        foreach ($item in @(Get-M365TkMember $response 'value')) { if ($null -ne $item) { $items.Add($item) } }
         $next = $null
-        $link = "$($response.'@odata.nextLink')"
+        $link = "$(Get-M365TkMember $response '@odata.nextLink')"
         if ($link) {
             # Keep the request on the connected cloud: strip scheme and host, then re-validate.
             $next = $link -replace '^https://[^/]+/', ''
@@ -134,8 +134,9 @@ function Invoke-M365TkGraphSingle {
             if ($status -in $Retryable -and $attempt -lt $RetryCount) {
                 $wait = $RetryIntervalSeconds * $attempt
                 $retryAfter = $_.Exception.PSObject.Properties['Response']
-                if ($retryAfter -and $retryAfter.Value.Headers.RetryAfter.Delta) {
-                    $wait = [Math]::Max($wait, [Math]::Min([int]$retryAfter.Value.Headers.RetryAfter.Delta.TotalSeconds, 120))
+                $delta = Get-M365TkMember $retryAfter 'Value', 'Headers', 'RetryAfter', 'Delta'
+                if ($delta) {
+                    $wait = [Math]::Max($wait, [Math]::Min([int]$delta.TotalSeconds, 120))
                 }
                 Start-Sleep -Seconds $wait
                 continue

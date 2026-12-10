@@ -81,12 +81,12 @@ function Get-M365TkGrantExpectation {
     $appId = $null
     if ($Body) {
         $identity = $null
-        if ($Body.grantedToV2) { $identity = $Body.grantedToV2 }
-        elseif ($Body.grantedToIdentities) { $identity = @($Body.grantedToIdentities)[0] }
-        if ($identity -and $identity.application) { $appId = "$($identity.application.id)" }
+        if (Get-M365TkMember $Body 'grantedToV2') { $identity = Get-M365TkMember $Body 'grantedToV2' }
+        elseif (Get-M365TkMember $Body 'grantedToIdentities') { $identity = @(Get-M365TkMember $Body 'grantedToIdentities') | Select-Object -First 1 }
+        if ($identity -and (Get-M365TkMember $identity 'application')) { $appId = "$(Get-M365TkMember $identity 'application', 'id')" }
     }
-    if (-not $appId -and $Action.previous -and $Action.previous.appId) { $appId = "$($Action.previous.appId)" }
-    $roles = if ($Body -and $Body.roles) { @($Body.roles) } else { @() }
+    if (-not $appId -and (Get-M365TkMember $Action 'previous', 'appId')) { $appId = "$(Get-M365TkMember $Action 'previous', 'appId')" }
+    $roles = if ($Body -and (Get-M365TkMember $Body 'roles')) { @(Get-M365TkMember $Body 'roles') } else { @() }
     @{ AppId = $(if ($appId) { $appId.ToLowerInvariant() } else { $null }); Roles = @($roles | ForEach-Object { "$_".ToLowerInvariant() }) }
 }
 
@@ -119,10 +119,10 @@ function Test-M365TkGrantReadBack {
         $record.message = 'The permission was not found when read back.'
         return $record
     }
-    $observed = @(@($permission.roles) | ForEach-Object { "$_".ToLowerInvariant() } | Where-Object { $_ })
+    $observed = @(@(Get-M365TkMember $permission 'roles') | Where-Object { $_ } | ForEach-Object { "$_".ToLowerInvariant() } | Where-Object { $_ })
     $record.observedRoles = $observed
-    $identities = @($permission.grantedToIdentitiesV2) + @($permission.grantedToIdentities) + @($permission.grantedToV2) + @($permission.grantedTo) | Where-Object { $_ }
-    $appIds = @($identities | ForEach-Object { "$($_.application.id)".ToLowerInvariant() } | Where-Object { $_ })
+    $identities = @(Get-M365TkMember $permission 'grantedToIdentitiesV2') + @(Get-M365TkMember $permission 'grantedToIdentities') + @(Get-M365TkMember $permission 'grantedToV2') + @(Get-M365TkMember $permission 'grantedTo') | Where-Object { $_ }
+    $appIds = @($identities | ForEach-Object { "$(Get-M365TkMember $_ 'application', 'id')".ToLowerInvariant() } | Where-Object { $_ })
     if ($Expected.AppId) { $record.appIdMatched = $appIds -contains $Expected.AppId }
     $rank = { param($set) ($set | ForEach-Object { $script:M365TkRoleRank[$_] } | Measure-Object -Maximum).Maximum }
     $rolesMatch = (& $rank $observed) -eq (& $rank $Expected.Roles)
@@ -138,6 +138,7 @@ function Test-M365TkRevocation {
     # Revocation verification after a grant is deleted: the permission must no longer be readable (404).
     param([Parameter(Mandatory)][string]$PermissionUri)
     $record = [ordered]@{ check = 'RevocationReadBack'; status = $null; message = $null; timeUtc = $null }
+    $permission = $null
     try {
         for ($attempt = 1; $attempt -le $script:M365TkVerifyAttempts; $attempt++) {
             $permission = Get-M365TkGraphResource -Uri $PermissionUri
@@ -162,7 +163,7 @@ function Complete-M365TkAction {
     $result = ConvertTo-M365TkHashtable -InputObject $Response
     switch ($Action.operation) {
         'CreateGroupSite' {
-            $groupId = "$($result.id)"
+            $groupId = "$(Get-M365TkMember $result 'id')"
             $site = Wait-M365TkResource -Uri "v1.0/groups/$groupId/sites/root?`$select=id,webUrl"
             if (-not $site) {
                 $ex = [InvalidOperationException]::new("Group $groupId was created but its SharePoint site was not ready within the wait bound (SiteProvisioningPending). Plan again later to continue.")
@@ -170,7 +171,7 @@ function Complete-M365TkAction {
                 $ex.Data['PartialResult'] = @{ groupId = $groupId }
                 throw $ex
             }
-            return @{ id = "$($site.id)"; webUrl = "$($site.webUrl)"; groupId = $groupId }
+            return @{ id = "$($site.id)"; webUrl = "$(Get-M365TkMember $site 'webUrl')"; groupId = $groupId }
         }
         'CreateSite' {
             $parts = Split-M365TkSiteUrl -Url $Body.webUrl
@@ -181,7 +182,7 @@ function Complete-M365TkAction {
                 $ex.Data['PartialResult'] = @{}
                 throw $ex
             }
-            return @{ id = "$($site.id)"; webUrl = "$($site.webUrl)" }
+            return @{ id = "$($site.id)"; webUrl = "$(Get-M365TkMember $site 'webUrl')" }
         }
         'CreateLibrary' {
             $siteId = ($Uri -split '/')[2]
@@ -250,8 +251,8 @@ function Invoke-M365TkActionSet {
                 $journal.Add([pscustomobject]$entry)
                 continue
             }
-            if ($action.precondition -eq 'EmptyFolder') {
-                $children = @(Invoke-M365TkGraphRequest -Uri "$uri/children?`$top=1&`$select=id").value
+            if ((Get-M365TkMember $action 'precondition') -eq 'EmptyFolder') {
+                $children = @(Get-M365TkMember (Invoke-M365TkGraphRequest -Uri "$uri/children?`$top=1&`$select=id") 'value')
                 if (@($children | Where-Object { $_ }).Count) {
                     $entry.status = 'Blocked'
                     $entry.classification = 'FolderNotEmpty'
@@ -264,8 +265,8 @@ function Invoke-M365TkActionSet {
             $response = Invoke-M365TkGraphRequest -Method $action.method -Uri $uri -Body $body
             $result = Complete-M365TkAction -Action $action -Response $response -Uri $uri -Body $body -Context $Context
             if ($action.produces) { $Context[$action.produces] = $result }
-            $entry.resultId = "$($result.id)"
-            if ($result.verification) { $entry.verification = $result.verification }
+            $entry.resultId = "$(Get-M365TkMember $result 'id')"
+            if (Get-M365TkMember $result 'verification') { $entry.verification = $result.verification }
             $entry.status = 'Succeeded'
         }
         catch {
@@ -274,24 +275,24 @@ function Invoke-M365TkActionSet {
             $entry.message = $_.Exception.Message
             if ($_.Exception.Data['PartialResult']) {
                 $result = $_.Exception.Data['PartialResult']
-                if ($result.verification) { $entry.verification = $result.verification }
-                if ($result.id) { $entry.resultId = "$($result.id)" }
+                if (Get-M365TkMember $result 'verification') { $entry.verification = $result.verification }
+                if (Get-M365TkMember $result 'id') { $entry.resultId = "$($result.id)" }
             }
             $stopped = $true
         }
         if ($result -and $action.rollback) {
             try {
                 $entry.rollback = [ordered]@{
-                    method       = $action.rollback.method
-                    uri          = $(if ($action.rollback.uri) { Resolve-M365TkText -Text $action.rollback.uri -Context $Context -Result $result } else { $null })
-                    body         = Resolve-M365TkObject -InputObject $action.rollback.body -Context $Context -Result $result
-                    precondition = $action.rollback.precondition
-                    manual       = $action.rollback.manual
+                    method       = Get-M365TkMember $action.rollback 'method'
+                    uri          = $(if (Get-M365TkMember $action.rollback 'uri') { Resolve-M365TkText -Text $action.rollback.uri -Context $Context -Result $result } else { $null })
+                    body         = Resolve-M365TkObject -InputObject (Get-M365TkMember $action.rollback 'body') -Context $Context -Result $result
+                    precondition = Get-M365TkMember $action.rollback 'precondition'
+                    manual       = Get-M365TkMember $action.rollback 'manual'
                 }
             }
             catch { $entry.rollback = [ordered]@{ manual = "Rollback could not be resolved automatically: $($_.Exception.Message)" } }
         }
-        elseif ($action.rollback -and $action.rollback.manual -and $entry.status -ne 'NotRun' -and $entry.status -ne 'WhatIf') {
+        elseif ($action.rollback -and (Get-M365TkMember $action.rollback 'manual') -and $entry.status -ne 'NotRun' -and $entry.status -ne 'WhatIf') {
             $entry.rollback = [ordered]@{ manual = $action.rollback.manual }
         }
         $entry.timeUtc = [DateTime]::UtcNow.ToString('o')
@@ -333,6 +334,20 @@ function Get-M365TkVerificationSummary {
         $Reasons.Add("VerificationInconclusive: $($summary.inconclusive) accepted write(s) could not be read back by this session ($($summary.unconfirmedActions -join ', ')); they are not confirmed. Confirm them with a session that can read the permission, or with the consumer's runtime probe.")
     }
     $summary
+}
+
+function Resolve-M365TkVerifiedRunStatus {
+    <#
+    (0.7.0) A run whose writes were all accepted but at least one could not be read back is AppliedUnverified
+    (exit 8), not Succeeded (exit 0). Every other status is returned unchanged: PartiallyApplied and Failed already
+    exit nonzero and outrank it. Nothing is retried or rolled back here; the journal records what was sent.
+    #>
+    param([string]$Status, $Summary, [Collections.Generic.List[string]]$Reasons)
+    if ($Status -ne 'Succeeded' -or -not $Summary -or -not $Summary.inconclusive) { return $Status }
+    if ($null -ne $Reasons) {
+        $Reasons.Add('AppliedUnverified: the writes were sent and accepted, so do not apply them again and do not roll back on this result alone. Keep this journal. Re-run Plan or Drift with a session that can read the permission: NoChanges confirms the state; ChangesPending or DriftDetected shows what differs. Roll back only after reviewing that result.')
+    }
+    'AppliedUnverified'
 }
 
 function Write-M365TkJournal {

@@ -54,18 +54,18 @@ function Get-M365SiteState {
         }
     }
     $lists = @(Invoke-M365TkGraphRequest -Uri "v1.0/sites/$($site.id)/lists?`$select=id,displayName,name,list" -All |
-            Where-Object { "$($_.list.template)" -eq 'documentLibrary' -and -not $_.list.hidden } | Sort-Object { "$($_.displayName)" })
+            Where-Object { "$(Get-M365TkMember $_ 'list', 'template')" -eq 'documentLibrary' -and -not (Get-M365TkMember $_ 'list', 'hidden') } | Sort-Object { "$(Get-M365TkMember $_ 'displayName')" })
     $libraries = foreach ($list in $lists) {
         $drive = Invoke-M365TkGraphRequest -Uri "v1.0/sites/$($site.id)/lists/$($list.id)/drive?`$select=id"
         $columns = @(Invoke-M365TkGraphRequest -Uri "v1.0/sites/$($site.id)/lists/$($list.id)/columns" -All |
-                Where-Object { "$($_.columnGroup)" -eq 'Custom Columns' -and -not $_.readOnly } |
-                ForEach-Object { [pscustomobject][ordered]@{ name = "$($_.name)"; type = Get-M365TkColumnType -Column $_; choices = @($_.choice.choices | Where-Object { $_ }) } } | Sort-Object name)
+                Where-Object { "$(Get-M365TkMember $_ 'columnGroup')" -eq 'Custom Columns' -and -not (Get-M365TkMember $_ 'readOnly') } |
+                ForEach-Object { [pscustomobject][ordered]@{ name = "$(Get-M365TkMember $_ 'name')"; type = Get-M365TkColumnType -Column $_; choices = @(Get-M365TkMember $_ 'choice', 'choices' | Where-Object { $_ }) } } | Sort-Object name)
         [pscustomobject][ordered]@{
-            name              = "$($list.displayName)"
+            name              = "$(Get-M365TkMember $list 'displayName')"
             listId            = "$($list.id)"
             driveId           = "$($drive.id)"
             columns           = $columns
-            applicationGrants = & $readGrants "v1.0/sites/$($site.id)/lists/$($list.id)/permissions" "library '$($list.displayName)'"
+            applicationGrants = & $readGrants "v1.0/sites/$($site.id)/lists/$($list.id)/permissions" "library '$(Get-M365TkMember $list 'displayName')'"
         }
     }
     $folders = foreach ($entry in $FolderPath) {
@@ -80,8 +80,8 @@ function Get-M365SiteState {
     }
     [pscustomobject][ordered]@{
         id                = "$($site.id)"
-        webUrl            = "$($site.webUrl)"
-        displayName       = "$($site.displayName)"
+        webUrl            = "$(Get-M365TkMember $site 'webUrl')"
+        displayName       = "$(Get-M365TkMember $site 'displayName')"
         applicationGrants = & $readGrants "v1.0/sites/$($site.id)/permissions" 'the site'
         libraries         = @($libraries)
         folders           = @($folders)
@@ -117,7 +117,7 @@ function Get-M365OneDriveFolderState {
         }
     }
     $folder = if ($FolderPath) { Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $FolderPath } else { $null }
-    [pscustomobject][ordered]@{ userPrincipalName = $UserPrincipalName; provisioned = $true; driveId = "$($drive.id)"; driveType = "$($drive.driveType)"; folder = $folder }
+    [pscustomobject][ordered]@{ userPrincipalName = $UserPrincipalName; provisioned = $true; driveId = "$($drive.id)"; driveType = "$(Get-M365TkMember $drive 'driveType')"; folder = $folder }
 }
 
 function Get-M365DriveState {
@@ -145,9 +145,10 @@ function Get-M365DriveState {
     # (0.6.0) The site this drive belongs to, from its sharepointIds (Graph site ID: {hostname},{siteId},{webId}).
     # Drive-derived identity only: it does not read the site, its lists or its configuration.
     $site = $null
-    $ids = $drive.sharepointIds
-    if ($ids -and $ids.siteId -and $ids.webId -and $ids.siteUrl) {
-        $site = [pscustomobject][ordered]@{ siteId = '{0},{1},{2}' -f ([uri]"$($ids.siteUrl)").Host, $ids.siteId, $ids.webId; siteUrl = "$($ids.siteUrl)"; source = 'drive.sharepointIds' }
+    $ids = Get-M365TkMember $drive 'sharepointIds'
+    $idSite = Get-M365TkMember $ids 'siteId'; $idWeb = Get-M365TkMember $ids 'webId'; $idUrl = Get-M365TkMember $ids 'siteUrl'
+    if ($ids -and $idSite -and $idWeb -and $idUrl) {
+        $site = [pscustomobject][ordered]@{ siteId = '{0},{1},{2}' -f ([uri]"$idUrl").Host, $idSite, $idWeb; siteUrl = "$idUrl"; source = 'drive.sharepointIds' }
     }
     $folders = foreach ($path in @($FolderPath | Where-Object { $_ })) {
         $state = Get-M365TkDriveFolderState -DriveId "$($drive.id)" -FolderPath $path
@@ -156,5 +157,5 @@ function Get-M365DriveState {
             applicationGrants = $(if ($state) { $state.applicationGrants } else { $null }); permissionSummary = $(if ($state) { $state.permissionSummary } else { $null }); notChecked = $(if ($state) { $state.notChecked } else { $null })
         }
     }
-    [pscustomobject][ordered]@{ driveId = "$($drive.id)"; name = "$($drive.name)"; driveType = "$($drive.driveType)"; site = $site; folders = @($folders) }
+    [pscustomobject][ordered]@{ driveId = "$($drive.id)"; name = "$(Get-M365TkMember $drive 'name')"; driveType = "$(Get-M365TkMember $drive 'driveType')"; site = $site; folders = @($folders) }
 }

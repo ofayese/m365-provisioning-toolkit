@@ -37,7 +37,11 @@ directory roles the plan needs.
    - A Microsoft 365 group site can take minutes to provision. The apply waits up to about three minutes.
      If the site is still not ready, the action fails as `SiteProvisioningPending` and the group's ID is recorded
      for rollback. Wait, then plan and apply again: completed steps show as no change.
-6. **Verify.** Run `-Mode Drift`. Exit 0 means the tenant matches the configuration.
+   - (0.7.0) Exit 8 (`AppliedUnverified`) means every write was sent and accepted, but this session could not read
+     at least one of them back. Do not apply again and do not roll back on this result. Keep the journal, then go to
+     step 6 with a session that can read the permission.
+6. **Verify.** Run `-Mode Drift`. Exit 0 means the tenant matches the configuration. After an exit 8, exit 0 here
+   confirms the unverified writes; exit 4 shows what differs, and only then decide whether to roll back (D).
 
 ## B. Brownfield: adopt what exists, then extend it
 

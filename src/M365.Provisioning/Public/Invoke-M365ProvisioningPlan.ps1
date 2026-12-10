@@ -80,6 +80,7 @@ function Invoke-M365ProvisioningPlan {
         $status = Get-M365TkRunStatus -Journal $journal
     }
     $verificationSummary = Get-M365TkVerificationSummary -Journal $journal -Reasons $reasons
+    $status = Resolve-M365TkVerifiedRunStatus -Status $status -Summary $verificationSummary -Reasons $reasons
 
     $result = [pscustomobject][ordered]@{
         kind          = 'journal'
