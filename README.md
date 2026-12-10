@@ -38,7 +38,7 @@ See [docs/runbooks.md](docs/runbooks.md) for the greenfield, brownfield, OneDriv
 validation procedures. Consumers without a package feed use the local package
 (`scripts/Build-M365ProvisioningPackage.ps1`, see [docs/integration-contract.md](docs/integration-contract.md) §10).
 
-## Capability status (0.6.0)
+## Capability status (0.7.0, branch `feature/0.7.0-safety`)
 
 Every row is TESTED offline against a fake Graph router. Against a real tenant, only read-only discovery has run:
 two partial 0.5.0 runs on 2026-12-09, with 42 PASS rows each, site configuration BLOCKED and no write. 0.6.0 has
@@ -68,6 +68,7 @@ absence of a license still grants nobody else a right to reuse or redistribute t
 | One endpoint-level read-permission map for preflight and execution (`Get-M365ReadCapability`); permission write classification | Implemented (0.6.0) |
 | Partial export and `Partial` plans that Apply refuses; drive-derived site identity; coverage record | Implemented (0.6.0); first live run partial (see `docs/b1-tenant-validation.md`) |
 | StrictMode-safe entry scripts; `verificationSummary` and `VerificationInconclusive` in journals | Implemented (0.6.0, audit) |
+| StrictMode inside the module; unconfirmed writes exit 8 (`AppliedUnverified`, contract 2.0) | Implemented (0.7.0) |
 | Live mutation testing | Not performed: no operational-tenant mutation is authorized |
 | Microsoft 365 group site; communication site or team site without a group (Graph beta) | Implemented |
 | Libraries, columns (text, choice, dateTime, boolean, number), folders | Implemented |

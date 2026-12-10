@@ -20,9 +20,9 @@ function Get-M365TenantDiscovery {
         session      = $context
         organization = [pscustomobject][ordered]@{
             id              = "$($organization.id)"
-            displayName     = "$($organization.displayName)"
-            verifiedDomains = @(@($organization.verifiedDomains) | Sort-Object { "$($_.name)" } | ForEach-Object {
-                    [pscustomobject][ordered]@{ name = "$($_.name)"; isDefault = [bool]$_.isDefault; isInitial = [bool]$_.isInitial }
+            displayName     = "$(Get-M365TkMember $organization 'displayName')"
+            verifiedDomains = @(@(Get-M365TkMember $organization 'verifiedDomains') | Where-Object { $_ } | Sort-Object { "$(Get-M365TkMember $_ 'name')" } | ForEach-Object {
+                    [pscustomobject][ordered]@{ name = "$(Get-M365TkMember $_ 'name')"; isDefault = [bool](Get-M365TkMember $_ 'isDefault'); isInitial = [bool](Get-M365TkMember $_ 'isInitial') }
                 })
         }
     }

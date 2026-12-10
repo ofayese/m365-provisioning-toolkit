@@ -3,6 +3,38 @@
 Schema versions are listed separately from the module version. A breaking change to a schema raises its major
 version. Consumers must ignore fields they do not know.
 
+## 0.7.0 — unreleased (branch `feature/0.7.0-safety`)
+
+Integration contract **2.0** (breaking, one outcome). The immutable 0.6.0 package
+(`artifacts/M365.Provisioning-0.6.0.zip`, contract 1.5) is not rebuilt or replaced. Akole stays on 0.3.0 (contract
+1.2); nothing is transferred to a consumer by this version.
+
+### Changed (breaking)
+- **Unconfirmed writes exit nonzero.** An apply or rollback whose writes were all accepted, but at least one of which
+  could not be read back (`verification.status` `Inconclusive`), is now `AppliedUnverified`, exit **8**. It was
+  `Succeeded`, exit 0. `reasons[]` gains an `AppliedUnverified: ...` line: do not apply again and do not roll back on
+  this result alone; keep the journal; re-run `Plan` or `Drift` with a session that can read the permission.
+  `PartiallyApplied` and `Failed` (exit 7) still take precedence. Nothing is retried and no rollback starts
+  automatically. The envelope schema (still `schemaVersion` 1.0) gains the status and exit code 8.
+  Consumer impact: a caller that treated exit 0 as success now sees 8 for this case and must handle it; a caller that
+  validates envelopes against a 0.6.0 copy of the schema rejects the new status.
+
+### Fixed
+- **StrictMode inside the module.** The module now runs under `Set-StrictMode -Version Latest` (0.6.0 applied it only
+  to the entry scripts). Optional members of Graph responses, journals and configuration are read through one
+  accessor, `Get-M365TkMember`, which keeps the non-strict semantics the code relied on (an absent member is `$null`,
+  a collection enumerates its members, `@()` unrolls). Required members are still read directly, so their absence
+  still fails. Loaded configurations are normalized with `$null` for omitted schema properties after the digest is
+  computed, so 0.6.0 configuration and plan digests are unchanged. Defects found: an uninitialized schema cache,
+  `@(...)[0]` on empty permission lists, and member enumeration over libraries and drives without folders. No input
+  validation or exception handling was relaxed.
+
+### Added
+- Tests for zero, one and many permissions; permissions without identities; columns without a type facet; collection
+  responses without `value` or `nextLink`; read and write requirements for minimal configurations; digest
+  preservation; the exit-8 path in a child process (one write per journal entry, no DELETE, journal kept); and the
+  status-to-exit-code map against the envelope schema.
+
 ## 0.6.0 — unreleased (local branch `feature/foundation`)
 
 Integration contract 1.5. Follows the first live B1 run (partial). Additive schema changes: the configuration schema

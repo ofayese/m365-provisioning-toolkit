@@ -48,17 +48,17 @@ function Get-M365ProvisioningRequiredScope {
             $operations = [Collections.Generic.List[string]]::new()
             foreach ($app in @($config.applications | Where-Object { $_ })) {
                 $operations.AddRange([string[]]@('CreateApplication', 'CreateServicePrincipal'))
-                if ($app.adminConsent.application) { $operations.Add('GrantApplicationPermission') }
-                if ($app.adminConsent.delegated) { $operations.Add('CreateDelegatedPermissionGrant') }
+                if (Get-M365TkMember $app 'adminConsent', 'application') { $operations.Add('GrantApplicationPermission') }
+                if (Get-M365TkMember $app 'adminConsent', 'delegated') { $operations.Add('CreateDelegatedPermissionGrant') }
             }
             foreach ($site in @($config.sites | Where-Object { $_ })) {
-                if ($site.create.kind -eq 'GroupTeamSite') { $operations.Add('CreateGroupSite') } elseif ($site.create) { $operations.Add('CreateSite') }
-                if ($site.libraries) { $operations.Add('CreateLibrary') }
-                if ($site.libraries.columns) { $operations.Add('CreateColumn') }
-                if ($site.libraries.folders) { $operations.Add('CreateFolder') }
+                if ((Get-M365TkMember $site 'create', 'kind') -eq 'GroupTeamSite') { $operations.Add('CreateGroupSite') } elseif (Get-M365TkMember $site 'create') { $operations.Add('CreateSite') }
+                if (Get-M365TkMember $site 'libraries') { $operations.Add('CreateLibrary') }
+                if (Get-M365TkMember $site 'libraries', 'columns') { $operations.Add('CreateColumn') }
+                if (Get-M365TkMember $site 'libraries', 'folders') { $operations.Add('CreateFolder') }
             }
-            if (@($config.oneDrive | Where-Object { $_.createMissingFolders }).Count) { $operations.Add('CreateFolder') }
-            $hasGrants = @($config.sites.applicationGrants) + @($config.sites.libraries.applicationGrants) + @($config.sites.libraries.folders.applicationGrants) + @($config.oneDrive.folders.applicationGrants) | Where-Object { $_ }
+            if (@($config.oneDrive | Where-Object { $_ -and (Get-M365TkMember $_ 'createMissingFolders') }).Count) { $operations.Add('CreateFolder') }
+            $hasGrants = @(Get-M365TkMember $config 'sites', 'applicationGrants') + @(Get-M365TkMember $config 'sites', 'libraries', 'applicationGrants') + @(Get-M365TkMember $config 'sites', 'libraries', 'folders', 'applicationGrants') + @(Get-M365TkMember $config 'oneDrive', 'folders', 'applicationGrants') | Where-Object { $_ }
             if ($hasGrants) { $operations.Add('CreateApplicationGrant') }
             $hypothetical = @($operations | Select-Object -Unique | ForEach-Object { [pscustomobject]@{ operation = $_ } })
         }

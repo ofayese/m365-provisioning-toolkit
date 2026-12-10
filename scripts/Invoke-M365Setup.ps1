@@ -24,7 +24,8 @@ Exit codes (stable contract, docs/integration-contract.md):
   1 Unexpected error                     5 Blocked (plan has blocked findings)
   2 InvalidConfiguration                 6 AuthorizationRequired (missing -Apply, tier switch, or stale digest)
   3 PreconditionFailed (not connected,   7 PartiallyApplied or Failed apply (journal written)
-    wrong tenant, missing permission)
+    wrong tenant, missing permission)    8 AppliedUnverified (0.7.0): every write accepted, at least one could
+                                           not be read back; journal written, do not re-apply or roll back on it
 
 .EXAMPLE
 ./scripts/Invoke-M365Setup.ps1 -Mode Plan -ConfigurationPath ./config/tenant.json -OutputPath ./evidence/plan.json
@@ -56,6 +57,7 @@ Set-StrictMode -Version Latest
 $exitCodes = [ordered]@{
     Succeeded = 0; NoChanges = 0; WhatIf = 0; UnexpectedError = 1; InvalidConfiguration = 2; PreconditionFailed = 3
     ChangesPending = 4; DriftDetected = 4; Blocked = 5; AuthorizationRequired = 6; PartiallyApplied = 7; Failed = 7
+    AppliedUnverified = 8
 }
 $started = [DateTime]::UtcNow.ToString('o')
 $correlationId = [guid]::NewGuid().ToString()

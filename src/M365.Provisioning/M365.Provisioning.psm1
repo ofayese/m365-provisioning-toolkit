@@ -1,3 +1,5 @@
+Set-StrictMode -Version Latest
+
 $script:M365TkModuleRoot = $PSScriptRoot
 
 foreach ($folder in @('Private', 'Public')) {

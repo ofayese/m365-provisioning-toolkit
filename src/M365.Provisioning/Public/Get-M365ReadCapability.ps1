@@ -37,7 +37,7 @@ function Get-M365ReadCapability {
         [pscustomobject][ordered]@{
             operation = $name
             endpoints = $endpoints
-            optional  = @($script:M365TkReadOperation[$name].optional | Where-Object { $_ })
+            optional  = @($script:M365TkReadOperation[$name]['optional'] | Where-Object { $_ })
             satisfied = $(if ($evaluate) { -not @($missing).Count } else { $null })
             missing   = $(if ($evaluate) { @($missing | ForEach-Object { [pscustomobject][ordered]@{ endpoint = $_.endpoint; anyOf = $_.anyOf } }) } else { $null })
         }

@@ -1,10 +1,15 @@
-# Integration contract — M365.Provisioning 0.6.0
+# Integration contract — M365.Provisioning 0.7.0
 
 For installers and other tools that call this toolkit (for example the LiZ unified installer). It defines what is
 stable: the script interface, exit codes, JSON documents and module functions. Anything not listed here is internal
 and may change without notice.
 
-Contract version: **1.5** (1.0 plus additive changes; see `CHANGELOG.md`). It covers the configuration schema 1.0,
+Contract version: **2.0** (0.7.0). The major version changed because one outcome now exits differently: an apply or
+rollback whose writes were all accepted, but at least one of which could not be read back, used to exit 0
+(`Succeeded`) and now exits 8 (`AppliedUnverified`). Nothing else changed incompatibly; 1.0 to 1.5 were additive (see
+`CHANGELOG.md`). The envelope schema keeps `schemaVersion` 1.0 and gains the one status value and exit code 8, so a
+consumer that validates envelopes against an older copy of the schema rejects an `AppliedUnverified` envelope.
+Consumers pinned to an earlier package (for example 0.3.0, contract 1.2) are unaffected until they upgrade. It covers the configuration schema 1.0,
 the envelope schema 1.0, the validation-scope schema 1.0 and the document kinds `plan`, `journal`, `rollbackPlan`,
 `rollbackJournal`, `drift` and `readOnlyValidation`. The toolkit is application-independent: nothing in it names a
 consumer, tenant or application; a consumer supplies all of that in its configuration. A breaking change raises the major version of the
@@ -25,7 +30,8 @@ file. `-Quiet` suppresses stdout. The process exit code always equals the envelo
 
 (1.5) Both scripts (`Invoke-M365Setup.ps1`, `Invoke-M365ReadOnlyValidation.ps1`) run under
 `Set-StrictMode -Version Latest`, and their tests run them that way, so a caller that uses StrictMode gets the same
-behavior. Module functions run in the module's own scope and are not affected by a caller's StrictMode.
+behavior. Module functions run in the module's own scope and are not affected by a caller's StrictMode. (2.0) The
+module itself also runs under `Set-StrictMode -Version Latest`; its behavior for absent optional members is unchanged.
 
 | Mode | Contacts Microsoft 365 | Changes the tenant | Required options |
 |---|---|---|---|
@@ -55,6 +61,13 @@ The script never signs in on its own. The caller either:
 | 5 | `Blocked` | The plan has blocked findings (`data.findings` with `kind = Blocked` and a `resolution`). |
 | 6 | `AuthorizationRequired` | A human approval is missing: `-Apply`, a tier switch, or a fresh digest (`message` says which). |
 | 7 | `PartiallyApplied`, `Failed` | The journal is written. Show it, and offer the rollback plan. |
+| 8 | (2.0) `AppliedUnverified` | Every write was sent and accepted, but at least one could not be read back. The journal is written. Do not apply again and do not roll back on this result alone: re-run `Plan` or `Drift` with a session that can read the permission (`NoChanges` confirms the state), then decide. |
+
+Run outcomes are kept distinct. **Not attempted**: exit 2, 3, 5 or 6, and no write was sent (entries are absent or
+`NotRun`). **Failed**: exit 7, with the failed entry and its classification. **Executed and accepted**: entry
+`Succeeded`. **Verified**: entry `verification.status` `Verified`. **Inconclusive**: `Inconclusive`, and the run exits 8
+when nothing else failed. **Mismatched**: `Mismatch`, `NotFound` or `StillPresent`, which fail the entry (exit 7). A run
+that is both partial and inconclusive exits 7. The toolkit never repeats a write or starts a rollback by itself.
 
 `scripts/Invoke-M365ReadOnlyValidation.ps1` (1.1) uses the same codes for its `readOnlyValidation` record: 0
 `Succeeded`; 1 `UnexpectedError` or `MutationDetected` (a write was sent or attempted: treat it as an incident); 2
@@ -66,7 +79,7 @@ write was sent).
 
 ```json
 {
-  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.6.0",
+  "schemaVersion": "1.0", "tool": "M365.Provisioning", "toolVersion": "0.7.0",
   "mode": "Plan", "status": "ChangesPending", "exitCode": 4,
   "correlationId": "4f0c…", "startedUtc": "…", "completedUtc": "…",
   "message": "Plan digest 9a1e…: 16 action(s), 0 blocked.",
@@ -118,17 +131,17 @@ A **check** is `{ check, status, message, value }`, where `status` is one of `PA
 (1.5) `verificationSummary`, `checks[]`, `entries[]` and `plan`. The rollback journal (`kind: "rollbackJournal"`)
 carries the same `verificationSummary`.
 - (1.5) `verificationSummary { checked, verified, inconclusive, failed, unconfirmedActions[] }` counts the post-write
-  verifications in `entries[]`. `status: "Succeeded"` (exit 0) means Graph accepted every write; it confirms a grant
-  only when `inconclusive` is 0. When `inconclusive` > 0, `reasons[]` also holds one
-  `VerificationInconclusive: ...` line naming the unconfirmed action IDs, and the setup envelope's `message` carries it.
-  A consumer must not report such a run as verified on its exit code alone. The exit code is unchanged (additive).
+  verifications in `entries[]`. When `inconclusive` > 0, `reasons[]` also holds one `VerificationInconclusive: ...`
+  line naming the unconfirmed action IDs, and the setup envelope's `message` carries it. (2.0) A run that would
+  otherwise be `Succeeded` is then `AppliedUnverified` (exit 8) and `reasons[]` gains an `AppliedUnverified: ...` line
+  with the reconciliation steps; before 2.0 it was `Succeeded` (exit 0). `PartiallyApplied` and `Failed` are kept.
 - Each entry has `actionId`, `operation`, `status` (`Succeeded` | `Failed` | `Blocked` | `NotRun` | `WhatIf`),
   `uri`, `resultId`, `rollback` (with IDs already resolved), `verification` (1.2), `classification` and `message`.
 - `verification` (1.2) is set on grant actions. After `CreateApplicationGrant` or `UpdateApplicationGrant` it is
   `{ check: "GrantReadBack", status, expectedRoles, observedRoles, appIdMatched, message, timeUtc }`, where `status` is
   `Verified`, `Mismatch`, `NotFound` or `Inconclusive`. `Mismatch` and `NotFound` fail the entry
   (`GrantVerificationFailed`) and keep its rollback. `Inconclusive` means the read-back itself was refused; the entry
-  stays `Succeeded`, and a consumer must not present it as verified. After a rollback deletes a grant it is
+  stays `Succeeded` (the write was accepted) and the run is `AppliedUnverified` (2.0). After a rollback deletes a grant it is
   `{ check: "RevocationReadBack", status }` with `Verified`, `StillPresent` (entry fails, `RevocationNotVerified`)
   or `Inconclusive`. Roles are compared by their highest rank (`read` < `write` < `owner` < `fullcontrol`).
 - Execution stops at the first failure. Later entries are `NotRun`.

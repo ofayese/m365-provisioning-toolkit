@@ -78,7 +78,8 @@ Describe 'Post-grant and revocation verification' {
     It 'records an unreadable grant as Inconclusive, never as Verified' {
         Add-TkRoute -Pattern '/permissions/[^/?]+$' -Status 403
         $applied = Invoke-TkApply
-        $applied.status | Should -Be 'Succeeded'
+        # (0.7.0) Accepted but unconfirmed is AppliedUnverified (exit 8), no longer Succeeded (exit 0).
+        $applied.status | Should -Be 'AppliedUnverified'
         @($applied.entries | Where-Object operation -eq 'CreateApplicationGrant' | ForEach-Object { $_.verification.status } | Sort-Object -Unique) | Should -Be 'Inconclusive'
         # (0.6.0) Accepted is not confirmed: the run says so outside the entries, not only inside them.
         $applied.verificationSummary.inconclusive | Should -Be 2
@@ -86,6 +87,32 @@ Describe 'Post-grant and revocation verification' {
         @($applied.verificationSummary.unconfirmedActions).Count | Should -Be 2
         @($applied.reasons | Where-Object { $_ -match '^VerificationInconclusive: 2 ' }).Count | Should -Be 1
         (Get-Content -LiteralPath $script:journalPath -Raw | ConvertFrom-Json).verificationSummary.inconclusive | Should -Be 2
+    }
+
+    It 'sends each write once and neither retries nor rolls back when verification is inconclusive (0.7.0)' {
+        Add-TkRoute -Pattern '/permissions/[^/?]+$' -Status 403
+        $applied = Invoke-TkApply
+        $writes = @(Get-TkWriteCall)
+        @($writes | Where-Object Method -eq 'DELETE') | Should -BeNullOrEmpty -Because 'an unconfirmed write is never rolled back automatically'
+        $grantPosts = @($writes | Where-Object { $_.Method -eq 'POST' -and $_.Uri -match '/permissions$' })
+        $grantPosts.Count | Should -Be 2 -Because 'two grant actions, each sent exactly once'
+        @($grantPosts.Uri | Sort-Object -Unique).Count | Should -Be 2
+        @($applied.entries | Where-Object status -ne 'Succeeded') | Should -BeNullOrEmpty -Because 'the entries record what was sent: every write was accepted'
+        @($applied.entries | ForEach-Object { $_.rollback } | Where-Object { $_ }).Count | Should -BeGreaterThan 0 -Because 'the journal keeps each rollback for a reviewed rollback later'
+        @($applied.reasons | Where-Object { $_ -match '^AppliedUnverified: .*do not apply them again.*do not roll back' }).Count | Should -Be 1
+        $journal = Get-Content -LiteralPath $script:journalPath -Raw | ConvertFrom-Json
+        $journal.status | Should -Be 'AppliedUnverified'
+        @($journal.entries).Count | Should -Be @($applied.entries).Count
+    }
+
+    It 'keeps PartiallyApplied when one grant fails verification and another is inconclusive (0.7.0)' {
+        # Later routes win: the first read-back is refused (Inconclusive), the next shows different roles (Mismatch).
+        Add-TkRoute -Pattern '/permissions/[^/?]+$' -Response @{ id = 'x'; roles = @('write'); grantedToV2 = @{ application = @{ id = 'dddddddd-0000-0000-0000-000000000001' } } }
+        Add-TkRoute -Pattern '/permissions/[^/?]+$' -Status 403 -Once
+        $applied = Invoke-TkApply
+        $applied.status | Should -Be 'PartiallyApplied'
+        $applied.verificationSummary.inconclusive | Should -BeGreaterThan 0
+        $applied.verificationSummary.failed | Should -BeGreaterThan 0
     }
 
     It 'adds no verification reason when every grant is read back as Verified (0.6.0)' {
@@ -107,6 +134,19 @@ Describe 'Post-grant and revocation verification' {
         $revoked = @($result.entries | Where-Object operation -eq 'RollbackCreateApplicationGrant')
         $revoked.Count | Should -Be 2
         @($revoked | ForEach-Object { $_.verification.status } | Sort-Object -Unique) | Should -Be 'Verified'
+    }
+
+    It 'reports an accepted revocation that cannot be read back as AppliedUnverified, sending each delete once (0.7.0)' {
+        (Invoke-TkApply).status | Should -Be 'Succeeded'
+        Add-TkRoute -Method DELETE -Pattern '.' -Response $null
+        Add-TkRoute -Pattern '/items/id-\d{4}/children\?' -Response @{ value = @() }
+        Add-TkRoute -Pattern '/permissions/[^/?]+$' -Status 403
+        $rollback = Get-M365ProvisioningRollbackPlan -JournalPath $script:journalPath
+        $before = @(Get-TkWriteCall).Count
+        $result = Invoke-M365ProvisioningRollback -SourceJournalPath $script:journalPath -ExpectedRollbackDigest $rollback.digest -Apply -AllowDestructive -Confirm:$false
+        $result.status | Should -Be 'AppliedUnverified'
+        $result.verificationSummary.inconclusive | Should -Be 2
+        @(Get-TkWriteCall).Count - $before | Should -Be @($result.entries | Where-Object status -eq 'Succeeded').Count
     }
 
     It 'reports RevocationNotVerified when the delete is accepted but the grant remains' {

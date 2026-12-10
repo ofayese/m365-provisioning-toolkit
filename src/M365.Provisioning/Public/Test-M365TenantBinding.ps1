@@ -42,7 +42,7 @@ function Test-M365TenantBinding {
     }
 
     if ($VerifiedDomain) {
-        if (@($discovery.organization.verifiedDomains.name) -icontains $VerifiedDomain) {
+        if (@($discovery.organization.verifiedDomains | ForEach-Object { $_.name }) -icontains $VerifiedDomain) {
             New-M365TkCheck -Check 'TenantBinding.VerifiedDomain' -Status PASS -Message "The organization has the verified domain $VerifiedDomain." -Value $VerifiedDomain
         }
         else {

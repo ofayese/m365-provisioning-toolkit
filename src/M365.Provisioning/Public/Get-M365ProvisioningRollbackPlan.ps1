@@ -19,22 +19,26 @@ function Get-M365ProvisioningRollbackPlan {
         if (-not (Test-Path -LiteralPath $JournalPath -PathType Leaf)) { throw "Journal not found: $JournalPath" }
         $Journal = Get-Content -LiteralPath $JournalPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -Depth 50
     }
-    if ("$($Journal.kind)" -ne 'journal' -or -not $Journal.tenantId) { throw 'The input is not an M365.Provisioning apply journal (InvalidJournal).' }
+    # A journal is a file from outside this process: every field is read as optional (0.7.0, StrictMode).
+    if ("$(Get-M365TkMember $Journal 'kind')" -ne 'journal' -or -not (Get-M365TkMember $Journal 'tenantId')) { throw 'The input is not an M365.Provisioning apply journal (InvalidJournal).' }
 
     $actions = [Collections.Generic.List[object]]::new()
     $manual = [Collections.Generic.List[object]]::new()
-    $entries = @($Journal.entries | Where-Object { $_ -and $_.rollback })
+    $entries = @(@(Get-M365TkMember $Journal 'entries') | Where-Object { $_ -and (Get-M365TkMember $_ 'rollback') })
     [array]::Reverse($entries)
     foreach ($entry in $entries) {
         $rollback = $entry.rollback
-        if ($rollback.manual -and -not $rollback.method) {
-            $manual.Add([pscustomobject][ordered]@{ actionId = $entry.actionId; resourceKey = $entry.resourceKey; instruction = $rollback.manual })
+        $field = @{}
+        foreach ($name in 'actionId', 'resourceKey', 'operation', 'description') { $field[$name] = Get-M365TkMember $entry $name }
+        foreach ($name in 'manual', 'method', 'uri', 'body', 'precondition') { $field[$name] = Get-M365TkMember $rollback $name }
+        if ($field.manual -and -not $field.method) {
+            $manual.Add([pscustomobject][ordered]@{ actionId = $field.actionId; resourceKey = $field.resourceKey; instruction = $field.manual })
             continue
         }
-        $verb = if ($rollback.method -eq 'DELETE') { 'Delete' } else { 'Restore' }
-        $action = New-M365TkAction -ResourceKey $entry.resourceKey -Operation "Rollback$($entry.operation)" -Tier Destructive -Description "$verb the result of $($entry.actionId) ($($entry.description))" -Method $rollback.method -Uri $rollback.uri -Body $rollback.body
-        $action | Add-Member -NotePropertyName precondition -NotePropertyValue $rollback.precondition
-        $action | Add-Member -NotePropertyName sourceActionId -NotePropertyValue $entry.actionId
+        $verb = if ($field.method -eq 'DELETE') { 'Delete' } else { 'Restore' }
+        $action = New-M365TkAction -ResourceKey $field.resourceKey -Operation "Rollback$($field.operation)" -Tier Destructive -Description "$verb the result of $($field.actionId) ($($field.description))" -Method $field.method -Uri $field.uri -Body $field.body
+        $action | Add-Member -NotePropertyName precondition -NotePropertyValue $field.precondition
+        $action | Add-Member -NotePropertyName sourceActionId -NotePropertyValue $field.actionId
         $actions.Add($action)
     }
     for ($i = 0; $i -lt $actions.Count; $i++) { $actions[$i].id = 'R{0:D3}' -f ($i + 1) }
@@ -43,7 +47,7 @@ function Get-M365ProvisioningRollbackPlan {
         schemaVersion        = $script:M365TkSchemaVersion
         toolVersion          = $script:M365TkToolVersion
         tenantId             = "$($Journal.tenantId)".ToLowerInvariant()
-        journalCorrelationId = "$($Journal.correlationId)"
+        journalCorrelationId = "$(Get-M365TkMember $Journal 'correlationId')"
         actions              = $actions.ToArray()
         manual               = $manual.ToArray()
     }
@@ -110,6 +114,7 @@ function Invoke-M365ProvisioningRollback {
         $status = Get-M365TkRunStatus -Journal $journal
     }
     $verificationSummary = Get-M365TkVerificationSummary -Journal $journal -Reasons $reasons
+    $status = Resolve-M365TkVerifiedRunStatus -Status $status -Summary $verificationSummary -Reasons $reasons
     $result = [pscustomobject][ordered]@{
         kind           = 'rollbackJournal'
         schemaVersion  = $script:M365TkSchemaVersion

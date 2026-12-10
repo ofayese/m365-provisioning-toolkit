@@ -34,7 +34,7 @@ function Test-M365ProvisioningConfiguration {
     }
     New-M365TkCheck -Check 'Configuration.Schema' -Status PASS -Message 'The document matches configuration schema version 1.0.'
 
-    $config = $Json | ConvertFrom-Json -AsHashtable -Depth 50
+    $config = ConvertTo-M365TkNormalizedConfiguration -Configuration ($Json | ConvertFrom-Json -AsHashtable -Depth 50)
     $applications = @($config.applications | Where-Object { $_ })
     $sites = @($config.sites | Where-Object { $_ })
     $drives = @($config.oneDrive | Where-Object { $_ })

@@ -25,7 +25,7 @@ function Compare-M365ApplicationPermission {
     $byObjectId = @{}
     $remember = {
         param($ServicePrincipal)
-        if ($ServicePrincipal) { $byAppId["$($ServicePrincipal.appId)".ToLowerInvariant()] = $ServicePrincipal; $byObjectId["$($ServicePrincipal.id)"] = $ServicePrincipal }
+        if ($ServicePrincipal) { $byAppId["$(Get-M365TkMember $ServicePrincipal 'appId')".ToLowerInvariant()] = $ServicePrincipal; $byObjectId["$($ServicePrincipal.id)"] = $ServicePrincipal }
     }
     $select = '$select=id,appId,displayName,appRoles,oauth2PermissionScopes'
     $resourceByAppId = {
@@ -47,8 +47,8 @@ function Compare-M365ApplicationPermission {
     }
     $nameOf = {
         param($Resource, [string]$Id, [string]$Type)
-        $catalog = if ($Type -eq 'Application') { @($Resource.appRoles) } else { @($Resource.oauth2PermissionScopes) }
-        @($catalog | Where-Object { "$($_.id)" -ieq $Id } | ForEach-Object { "$($_.value)" }) | Select-Object -First 1
+        $catalog = if ($Type -eq 'Application') { @(Get-M365TkMember $Resource 'appRoles') } else { @(Get-M365TkMember $Resource 'oauth2PermissionScopes') }
+        @($catalog | Where-Object { $_ -and "$($_.id)" -ieq $Id } | ForEach-Object { "$(Get-M365TkMember $_ 'value')" }) | Select-Object -First 1
     }
 
     # Keyed by resource appId, type and permission ID (lower case).
@@ -58,7 +58,7 @@ function Compare-M365ApplicationPermission {
         $key = "$ResourceAppId|$Type|$($Id.ToLowerInvariant())"
         if (-not $rows.Contains($key)) {
             $rows[$key] = [ordered]@{
-                resourceAppId = $ResourceAppId; resourceDisplayName = $(if ($Resource) { "$($Resource.displayName)" } else { $null })
+                resourceAppId = $ResourceAppId; resourceDisplayName = $(if ($Resource) { "$(Get-M365TkMember $Resource 'displayName')" } else { $null })
                 type = $Type; permission = $(if ($Name) { $Name } else { $Id }); permissionId = $Id.ToLowerInvariant(); resolved = [bool]$Name
                 requested = $false; granted = $false; perUserGrants = 0
             }
@@ -76,15 +76,15 @@ function Compare-M365ApplicationPermission {
     }
     foreach ($assignment in @($snapshot.appRoleAssignments)) {
         $resource = & $resourceByObjectId $assignment.resourceId
-        $resourceAppId = if ($resource) { "$($resource.appId)".ToLowerInvariant() } else { "unknown:$($assignment.resourceId)" }
+        $resourceAppId = if ($resource) { "$(Get-M365TkMember $resource 'appId')".ToLowerInvariant() } else { "unknown:$($assignment.resourceId)" }
         $name = if ($resource) { & $nameOf $resource $assignment.appRoleId 'Application' } else { $null }
         (& $row $resource $resourceAppId 'Application' $assignment.appRoleId $name).granted = $true
     }
     foreach ($grant in @($snapshot.delegatedPermissionGrants)) {
         $resource = & $resourceByObjectId $grant.resourceId
-        $resourceAppId = if ($resource) { "$($resource.appId)".ToLowerInvariant() } else { "unknown:$($grant.resourceId)" }
+        $resourceAppId = if ($resource) { "$(Get-M365TkMember $resource 'appId')".ToLowerInvariant() } else { "unknown:$($grant.resourceId)" }
         foreach ($scope in @($grant.scopes)) {
-            $match = if ($resource) { @($resource.oauth2PermissionScopes | Where-Object { "$($_.value)" -ceq $scope }) | Select-Object -First 1 } else { $null }
+            $match = if ($resource) { @(Get-M365TkMember $resource 'oauth2PermissionScopes' | Where-Object { $_ -and "$(Get-M365TkMember $_ 'value')" -ceq $scope }) | Select-Object -First 1 } else { $null }
             $id = if ($match) { "$($match.id)" } else { "name:$scope" }
             $target = & $row $resource $resourceAppId 'Delegated' $id $scope
             if (-not $match) { $target.resolved = $false }

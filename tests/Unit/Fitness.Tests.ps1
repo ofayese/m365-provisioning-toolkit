@@ -111,6 +111,11 @@ Describe 'Fitness: defect classes found while building this toolkit' {
         }
     }
 
+    It 'loads the module under StrictMode, so a missing property or variable inside it is an error (0.7.0)' {
+        $text = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'M365.Provisioning.psm1') -Raw
+        $text | Should -Match '\ASet-StrictMode -Version Latest\r?\n'
+    }
+
     It 'never wraps paged results in a single-element array (comma operator on -All output)' {
         $graph = Get-Content -LiteralPath (Join-Path $script:moduleRoot 'Private/Graph.ps1') -Raw
         $graph | Should -Not -Match '(?m)^\s*,\s*\$items'
