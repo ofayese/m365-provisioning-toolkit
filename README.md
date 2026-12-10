@@ -51,7 +51,7 @@ not run live, and no mutation has run live anywhere (see [docs/b1-tenant-validat
 described under [License](#license) at the end of this file.
 
 | Capability | Status |
-|---|---|
+| --- | --- |
 | Tenant discovery and binding | Implemented |
 | Requested versus granted permission comparison | Implemented (0.2.0) |
 | Read-only validation run over an approved scope, with a zero-write request audit | Implemented (0.2.0) |
