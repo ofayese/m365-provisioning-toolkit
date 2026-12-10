@@ -107,6 +107,8 @@ tests.
 - **B1. Tenant validation.** No real tenant has been touched. An owner must authorize a named test tenant and a
   session. Smallest resolving action: run `Discover` and `Plan` read-only against it.
 - **B2. License.** Neither repository has a license. An owner decision is needed before any publication.
+  *Update 2026-12-10:* redistribution of the ITECH-derived material is authorized by the owner (PROVENANCE); the
+  license choice itself remains open.
 - **B3. Remote.** Nothing is pushed. Pushing to a remote, and choosing which remote, needs explicit approval.
   *Superseded 2026-12-09 (historical statement kept):* the branch was later pushed to the **public** repository
   `ofayese/m365-provisioning-toolkit`. The actual state and the conditional push authorization are in

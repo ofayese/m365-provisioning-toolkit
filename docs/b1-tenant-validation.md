@@ -477,6 +477,9 @@ See `PROVENANCE.md` (Classification, Third-party dependencies, Unresolved, Licen
   (2026-12-09):* this repository is already public (§9), including the items adapted from
   `itechdc/m365-collaboration-automation`. Publication is not a license, and it does not settle the right to
   distribute ITECH Development Charities material (`NOT_ESTABLISHED`). B2 remains open.
+- *Update 2026-12-10:* the owner, who created the ITECH repository, explicitly authorized redistribution of the
+  ITECH-derived material (PROVENANCE, "Owner authorization to redistribute"). The distribution right is resolved;
+  the project license (B2) is still open and no license file is added.
 
 ## 9. Repository: actual state, push authorization, and governance proposal (B3)
 
@@ -510,6 +513,11 @@ holds no protected information (none found) and no unauthorized third-party sour
 Charities material whose distribution right is `NOT_ESTABLISHED`). Two conditions fail, so nothing was pushed: the
 new commits stay local. Visibility, history and protection were not changed. Smallest resolving action (owner): make
 the repository private, or confirm that public distribution of this code is authorized, and decide B2.
+
+*Superseded 2026-12-10:* the owner authorized redistribution of the ITECH-derived material and normal reviewed pushes
+to this repository (public hygiene applies; visibility unchanged; no force-push, no history rewrite, no tags or
+releases). `a73e9fb` and `61eab88` reached the remote on 2026-12-10 15:06 UTC (not pushed by this session);
+remote HEAD equals local HEAD after that.
 
 **Governance proposal (future option, not the current repository):**
 
@@ -546,7 +554,7 @@ the repository private, or confirm that public distribution of this code is auth
 | Manifest | 33 files (0.4.0 had 32: `Get-M365ReadCapability.ps1` added); every SHA-256 and size matches after an independent extraction, no unlisted file (TESTED) |
 | Extraction and import | Module imports from the extracted copy as 0.6.0 with 19 exports; `Invoke-M365Setup.ps1 -Mode Validate` exits 0 on both example configurations from the extracted copy (TESTED) |
 | Content review | No configuration, evidence, test results or archives; no tenant domain, credential or token; GUIDs are only Microsoft well-known application IDs, synthetic test values and the module GUID (REVIEWED) |
-| Third-party material | 2 files carry `Provenance: adapted from m365-collaboration-automation@1b1bca4` (`Private/Common.ps1`, `Public/Test-M365TenantBinding.ps1`), as in 0.3.0 and 0.4.0. Their distribution right is NOT_ESTABLISHED (B2): the package is not cleared for distribution beyond the owner's own machines |
+| Third-party material | 2 files carry `Provenance: adapted from m365-collaboration-automation@1b1bca4` (`Private/Common.ps1`, `Public/Test-M365TenantBinding.ps1`), as in 0.3.0 and 0.4.0. Redistribution authorized by the owner on 2026-12-10 (PROVENANCE); the package may go to authorized integrations such as Akole when the owner chooses. No project license (B2) |
 | Compatibility | Additive over contract 1.4 and 1.3: new `verificationSummary` on apply and rollback results and journals, new `Get-M365ReadCapability`, `coverage` on exports, `Partial` plan status refused by apply. Configuration and validation-scope schemas unchanged in shape for existing documents; both examples validate. Exit codes unchanged |
 | Partial behavior | Partial export (`coverage.complete: false`), partial plan (`Partial`), apply refusal with `PartialCoverage` and 0 writes: TESTED at `a73e9fb` (§11) |
 
@@ -640,8 +648,8 @@ configuration.
     are not exposed. Making the module strict is a separate change with its own risk, not done during this audit.
 14. `Succeeded` with `verificationSummary.inconclusive > 0` still exits 0, which is additive and keeps contract 1.5.
     Changing the exit code for unconfirmed grants would be a breaking contract change and needs an owner decision.
-15. The repository is public while the license (B2) and the distribution right for the adapted ITECH Development
-    Charities items are open (§9).
+15. The repository is public and has no license (B2). The distribution right for the ITECH-derived items was
+    resolved by the owner on 2026-12-10 (PROVENANCE).
 
 ## 13. Decision and next authorized boundary
 

@@ -44,8 +44,9 @@ Every row is TESTED offline against a fake Graph router. Against a real tenant, 
 two partial 0.5.0 runs on 2026-12-09, with 42 PASS rows each, site configuration BLOCKED and no write. 0.6.0 has
 not run live, and no mutation has run live anywhere (see [docs/b1-tenant-validation.md](docs/b1-tenant-validation.md)).
 
-**Repository visibility.** The GitHub repository `ofayese/m365-provisioning-toolkit` is **public**. The license is
-undecided (B2): the absence of a license grants no right to reuse or redistribute this code. See
+**Repository visibility.** The GitHub repository `ofayese/m365-provisioning-toolkit` is **public**. The owner
+authorized redistribution of the ITECH-derived material on 2026-12-10. No project license is selected (B2): the
+absence of a license still grants nobody else a right to reuse or redistribute this code. See
 [PROVENANCE.md](PROVENANCE.md).
 
 | Capability | Status |

@@ -18,8 +18,52 @@ This repository's history up to `6f8af0d` is on the **public** GitHub repository
 (created 2026-12-09 14:37 UTC; pushes at 14:37 UTC and 2026-12-10 03:51 UTC). It includes the reused and adapted
 items listed below from `itechdc/m365-collaboration-automation`, which has no license. Publication does not license
 anything, and it does not establish that the `ofayese` account may distribute ITECH Development Charities material.
-That authority is `NOT_ESTABLISHED` and belongs to B2. No package is published; no release or tag exists.
-`m365-collaboration-automation` itself was not pushed by this work.
+*Superseded 2026-12-10 by the owner authorization below; the statement above is kept as history.* No package is
+published; no release or tag exists. `m365-collaboration-automation` itself was not pushed by this work; it is a
+**private** repository of the `itechdc` organization (verified 2026-12-10).
+
+## Owner authorization to redistribute (2026-12-10)
+
+**Recorded authorization.** The owner stated, in the directive "AGBARA — explicit ITECH source ownership and
+redistribution authorization" (2026-12-10): *"I created the Itech Repo and it's work I did and I am giving the rights to
+redistribute."* This is recorded as the owner's explicit authorization to adapt and redistribute the owner-controlled
+material from `itechdc/m365-collaboration-automation` within this toolkit and its authorized integrations (for example
+Akole's LiZ integration). It covers material the owner has the right to authorize. It is **not** a license for the
+toolkit: no project license is selected (B2 stays open for that), and the existing notices are kept.
+
+**Evidence behind it (bounded to the local clone at `1b1bca4` and the GitHub API, 2026-12-10).**
+
+| Fact | Observed | State |
+|---|---|---|
+| Source repository | `itechdc/m365-collaboration-automation`, organization `itechdc` ("iTech Center DC"), **private**, not a fork, created 2026-11-23; the owner's account has `ADMIN` permission; no license file | VERIFIED |
+| Commit authors up to `1b1bca4` | 41 commits: 22 by the owner (`Olaolu T. Fayese`, personal address) and 19 by `Aṣojú Dev` (GitHub `svc-asoju`, an `itechdc.org` service address) | VERIFIED |
+| Authors of the reused source files | See the table below: 6 of the 9 source files only by the owner; `New-M365ValidationResult.ps1` and `.gitignore` only by `Aṣojú Dev`; `pester.yml` by both | VERIFIED |
+| `svc-asoju` | A service account of the `itechdc` organization (by its name and its organization address). The owner states the ITECH repository is the owner's work; this record treats `Aṣojú Dev` commits as owner-directed work under the owner's organization. If anyone other than the owner operates that account, the three items it touched need that person's confirmation | DISCOVERED (confidence HIGH) |
+| Copyright notice | The module manifest says "(c) ITECH Development Charities. All rights reserved." It is kept unchanged | VERIFIED |
+
+**Authorship of each reused source file (at `1b1bca4`).**
+
+| Source file | Commits by | Destination |
+|---|---|---|
+| `src/M365.Collaboration/Private/Invoke-M365GraphRetry.ps1` | owner (2) | `Private/Graph.ps1` |
+| `src/M365.Collaboration/Private/Get-M365ErrorClassification.ps1` | owner (1) | `Private/Graph.ps1` |
+| `src/M365.Collaboration/Private/Get-M365GraphTenantEvidence.ps1` | owner (1) | `Public/Test-M365TenantBinding.ps1` |
+| `src/M365.Collaboration/Private/Test-M365TenantBinding.ps1` | owner (5) | `Public/Test-M365TenantBinding.ps1` |
+| `src/M365.Collaboration/Private/New-M365ValidationResult.ps1` | `Aṣojú Dev` (1) | `Private/Common.ps1` (`New-M365TkCheck`) |
+| `tests/Invoke-CiPesterValidation.ps1` | owner (1) | same path |
+| `tests/Invoke-CiAnalyzerGate.ps1` | owner (1) | same path |
+| `.github/workflows/pester.yml` | `Aṣojú Dev` (1), owner (1) | same path |
+| `.gitignore` | `Aṣojú Dev` (1) | same path |
+
+**Published exposure.** All seven reused or adapted items have been in this public repository since its root
+commit `93f1cbd` (first push 2026-12-09 14:37 UTC), so every published revision contains them (11 at `6f8af0d`;
+`a73e9fb` and `61eab88` were pushed on 2026-12-10, 15:06 UTC). Two of them are in every portable package (0.2.0 to
+0.6.0): `Private/Common.ps1` and `Public/Test-M365TenantBinding.ps1`; `Private/Graph.ps1` too. The CI files and
+`.gitignore` are not packaged. Under the authorization above, their publication and packaging are covered.
+
+**Other third-party material.** None copied in (see Classification). Dependencies are not bundled (see below), so
+they place no redistribution obligation here. The two GitHub Actions in `pester.yml` are referenced by commit SHA,
+not copied.
 
 ## Reused and adapted items
 
@@ -67,11 +111,12 @@ dependency is installed by whoever runs the toolkit, under that dependency's own
 | PSScriptAnalyzer | Analyzer gate only | 1.25.0 | License link to the project's LICENSE file (MIT is expected; not verified here) | None: not bundled |
 | actions/checkout, actions/upload-artifact | CI workflow (pushed; ran on GitHub Actions) | Pinned commit SHAs | GitHub Actions' own licenses | None: referenced, not copied |
 
-## Unresolved before any redistribution
+## Open items (redistribution authorized 2026-12-10; licensing still open)
 
-1. **Ownership.** Confirm that the itechdc account and "ITECH Development Charities" are the same legal owner, and
-   that this owner holds the rights to the source repository's code (authors, contributors, any employment or
-   contractor agreements).
+1. **Ownership.** *Resolved by the owner authorization of 2026-12-10 (above)* for redistribution within this toolkit
+   and its authorized integrations. Residual, not blocking: confirm that `svc-asoju` is operated by or for the owner
+   (three items), and that "ITECH Development Charities" (manifest copyright) and the `itechdc` organization are the
+   same holder, before choosing an outbound license.
 2. **AI-assisted authorship.** Most of this repository was written with an AI assistant at the owner's direction.
    The owner should confirm its position on owning and licensing that output under its own policy and jurisdiction.
 3. **Microsoft.Graph.Authentication terms.** Not an issue while it is not bundled. Review before ever bundling it.
